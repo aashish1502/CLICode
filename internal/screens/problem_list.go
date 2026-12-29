@@ -2,17 +2,27 @@ package screens
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/aashish1502/clicode/internal/design"
+	"github.com/aashish1502/clicode/internal/layout"
 	"github.com/aashish1502/clicode/internal/models"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type ProblemListScreen struct {
-	problems      []models.ProblemListItem
-	cursor        int
+	problems []models.ProblemListItem // everything in the catalog
+	shown    []models.ProblemListItem // what matches query, in the same order
+	cursor   int                      // index into shown
+	top      int                      // first visible row of shown
+
+	query     string
+	searching bool // "/" was pressed and keys go to query
+
 	lastProblemID int
 	width         int
 	height        int
@@ -33,18 +43,8 @@ func NewProblemListScreen(problems []models.ProblemListItem, err error, lastProb
 		return s
 	}
 	s.problems = problems
-
-	// Position cursor at last worked-on problem.
-	if lastProblemID > 0 {
-		for i, p := range problems {
-			if p.Id == lastProblemID {
-				s.cursor = i
-				break
-			}
-		}
-	}
-
-	return s
+	s.shown = problems
+	return s.selectProblem(lastProblemID)
 }
 
 func (s ProblemListScreen) Init() tea.Cmd { return nil }
@@ -56,100 +56,278 @@ func (s ProblemListScreen) Refresh(lastProblemID int) tea.Model {
 	return s
 }
 
+// selectProblem puts the cursor on a problem, or on the first row when that
+// problem is not shown.
+func (s ProblemListScreen) selectProblem(id int) ProblemListScreen {
+	s.cursor = 0
+	for i, p := range s.shown {
+		if p.Id == id {
+			s.cursor = i
+			break
+		}
+	}
+	return s.clamp()
+}
+
+// search narrows the list to problems matching every word of query, keeping the
+// cursor on the same problem while it still matches.
+func (s ProblemListScreen) search(query string) ProblemListScreen {
+	selected := 0
+	if s.cursor < len(s.shown) {
+		selected = s.shown[s.cursor].Id
+	}
+
+	s.query = query
+	words := strings.Fields(strings.ToLower(query))
+	s.shown = nil
+	for _, p := range s.problems {
+		if matches(p, words) {
+			s.shown = append(s.shown, p)
+		}
+	}
+	return s.selectProblem(selected)
+}
+
+// matches reports whether every word appears somewhere in the problem's number,
+// title, difficulty, platform or tags.
+func matches(p models.ProblemListItem, words []string) bool {
+	text := strings.ToLower(strings.Join(append([]string{
+		strconv.Itoa(p.Id), p.Title, p.Difficulty, p.Platform,
+	}, p.Tags...), "\n"))
+	for _, w := range words {
+		if !strings.Contains(text, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// rows is how many problems fit: the pane less its border and column headings.
+func (s ProblemListScreen) rows() int {
+	_, h := layout.Inner(s.width, layout.BodyHeight(s.height))
+	return max(1, h-1)
+}
+
+// clamp keeps the cursor on a real row and scrolls just enough to show it.
+func (s ProblemListScreen) clamp() ProblemListScreen {
+	rows := s.rows()
+	s.cursor = max(0, min(s.cursor, len(s.shown)-1))
+	s.top = max(s.cursor-rows+1, min(s.top, s.cursor))
+	// Never leave blank rows at the bottom while there is more above.
+	s.top = max(0, min(s.top, len(s.shown)-rows))
+	return s
+}
+
 func (s ProblemListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width = msg.Width
 		s.height = msg.Height
-		return s, nil
+		return s.clamp(), nil
 
 	case tea.KeyMsg:
+		if s.searching {
+			return s.updateSearch(msg), nil
+		}
+
 		switch msg.String() {
-		case "ctrl+c", "q", "esc":
+		case "esc":
+			// The first esc undoes the search; the next one leaves.
+			if s.query != "" {
+				return s.search(""), nil
+			}
 			return s, func() tea.Msg { return NavigateBackMsg{} }
 
-		case "j", "down":
-			if s.cursor < len(s.problems)-1 {
-				s.cursor++
+		case "ctrl+c", "q":
+			return s, func() tea.Msg { return NavigateBackMsg{} }
+
+		case "/":
+			if s.err == nil {
+				s.searching = true
+				return s.search(""), nil
 			}
 
+		case "j", "down":
+			s.cursor++
 		case "k", "up":
-			if s.cursor > 0 {
-				s.cursor--
-			}
+			s.cursor--
+		case "ctrl+d", "pgdown":
+			s.cursor += s.rows() / 2
+		case "ctrl+u", "pgup":
+			s.cursor -= s.rows() / 2
+		case "g", "home":
+			s.cursor = 0
+		case "G", "end":
+			s.cursor = len(s.shown) - 1
 
 		case "enter":
-			if len(s.problems) > 0 {
-				id := s.problems[s.cursor].Id
+			if len(s.shown) > 0 {
+				id := s.shown[s.cursor].Id
 				return s, func() tea.Msg {
 					return NavigateToProblemMsg{ProblemID: id}
 				}
 			}
 		}
+		return s.clamp(), nil
 	}
 	return s, nil
+}
+
+// updateSearch handles a key while the query is being typed. Enter keeps the
+// results and returns to normal keys; esc drops the search.
+func (s ProblemListScreen) updateSearch(msg tea.KeyMsg) ProblemListScreen {
+	switch msg.Type {
+	case tea.KeyEnter:
+		s.searching = false
+	case tea.KeyEsc, tea.KeyCtrlC:
+		s.searching = false
+		return s.search("")
+	case tea.KeyBackspace:
+		if s.query == "" {
+			s.searching = false
+			return s
+		}
+		r := []rune(s.query)
+		return s.search(string(r[:len(r)-1]))
+	case tea.KeyDown:
+		s.cursor++
+	case tea.KeyUp:
+		s.cursor--
+	case tea.KeySpace:
+		return s.search(s.query + " ")
+	case tea.KeyRunes:
+		// A paste can hold line breaks, and the query is one line.
+		return s.search(s.query + strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, string(msg.Runes)))
+	}
+	return s.clamp()
 }
 
 func (s ProblemListScreen) View() string {
 	if s.width == 0 {
 		return "Loading..."
 	}
+	return layout.Screen(s.header(), s.body(), s.footer(), s.width, s.height)
+}
 
+func (s ProblemListScreen) header() string {
+	count := fmt.Sprintf("%d problems ", len(s.problems))
+	if s.query != "" {
+		count = fmt.Sprintf("%d of %d problems ", len(s.shown), len(s.problems))
+	}
 	if s.err != nil {
-		return design.Error.Render(fmt.Sprintf("Error loading problem list: %v\n\nPress q to quit.", s.err))
+		count = ""
+	}
+	return layout.Bar(
+		" "+design.Help.Render("CLICode ›")+" "+design.Title.Render("Problems"),
+		design.Help.Render(count), s.width)
+}
+
+func (s ProblemListScreen) body() string {
+	h := layout.BodyHeight(s.height)
+	w, _ := layout.Inner(s.width, h)
+	pane := layout.Pane{Title: "Problems", Active: true}
+
+	switch {
+	case s.err != nil:
+		pane.Body = wrap(design.Error.Render("Could not load the problem list")+"\n\n"+s.err.Error(), w, 1)
+	case len(s.shown) == 0 && s.query != "":
+		pane.Body = "\n " + design.Help.Render("No problems match "+strconv.Quote(s.query))
+	case len(s.shown) == 0:
+		pane.Body = "\n " + design.Help.Render("No problems yet")
+	default:
+		cols := s.columns(w)
+		end := min(s.top+s.rows(), len(s.shown))
+		lines := []string{cols.heading()}
+		for i := s.top; i < end; i++ {
+			lines = append(lines, cols.row(s.shown[i], i == s.cursor, s.shown[i].Id == s.lastProblemID))
+		}
+		pane.Body = strings.Join(lines, "\n")
+		pane.Note = fmt.Sprintf("%d/%d", s.cursor+1, len(s.shown))
+	}
+	return pane.Render(s.width, h)
+}
+
+func (s ProblemListScreen) footer() string {
+	if s.searching {
+		return " " + cmdPrompt.Render("/") + cmdStyle.Render(s.query) + design.Help.Render("█   enter keep   esc clear")
+	}
+	if s.err != nil {
+		return " " + design.Help.Render("q back")
 	}
 
-	title := design.Title.Render("CLICode — Problem List")
-
-	header := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("241")).
-		Render(fmt.Sprintf("  %-4s %-46s %-8s %s", "#", "Title", "Diff", ""))
-
-	divider := strings.Repeat("─", max(s.width-4, 10))
-
-	var rows []string
-	rows = append(rows, header, divider)
-
-	for i, p := range s.problems {
-		cursor := "  "
-		rowStyle := lipgloss.NewStyle()
-		if i == s.cursor {
-			cursor = "> "
-			rowStyle = design.ListCursor
-		}
-
-		diff := diffStyle(p.Difficulty)
-
-		status := ""
-		if p.Solved {
-			status += design.Solved.Render("✓")
-		}
-		if p.Id == s.lastProblemID && s.lastProblemID > 0 {
-			status += design.LastWorkedOn.Render(" ●")
-		}
-
-		titleStr := p.Title
-		if len(titleStr) > 45 {
-			titleStr = titleStr[:42] + "..."
-		}
-
-		row := fmt.Sprintf("%s%-4d %-46s %-8s %s",
-			cursor, p.Id, titleStr, diff, status)
-
-		rows = append(rows, rowStyle.Render(row))
+	hints := []string{"j/k move", "enter open", "/ search", "q back", "● last opened", "✓ solved"}
+	left := " "
+	if s.query != "" {
+		left += cmdPrompt.Render("/") + cmdStyle.Render(s.query) + "   "
+		hints = []string{"esc clear", "j/k move", "enter open", "/ new search", "q back"}
 	}
+	return left + design.Help.Render(layout.Hints(hints, s.width-lipgloss.Width(left)))
+}
 
-	rows = append(rows, divider)
+// listColumns is the width of each column. Tags are the first to go when the
+// terminal is narrow.
+type listColumns struct{ id, title, difficulty, tags int }
 
-	help := design.Help.Render("j/k: navigate  Enter: solve  q: quit  ● = last worked on")
+const (
+	listCursorWidth = 3 // " ▶ "
+	listMarksWidth  = 3 // "✓● "
+	listGap         = 2
+	listTagsFrom    = 80 // narrowest pane that also shows tags
+)
 
-	return lipgloss.JoinVertical(lipgloss.Left,
-		title,
-		"",
-		strings.Join(rows, "\n"),
-		"",
-		help,
-	)
+func (s ProblemListScreen) columns(w int) listColumns {
+	c := listColumns{id: 1, difficulty: len("Medium")}
+	for _, p := range s.problems {
+		c.id = max(c.id, len(strconv.Itoa(p.Id)))
+	}
+	rest := w - listCursorWidth - c.id - listGap - listGap - c.difficulty - listGap - listMarksWidth
+	c.title = max(1, rest)
+	if w >= listTagsFrom {
+		c.tags = (rest - listGap) * 2 / 5
+		c.title = rest - listGap - c.tags
+	}
+	return c
+}
+
+func (c listColumns) heading() string {
+	return design.Help.Render(c.join("", "#", "Title", "Level", "Tags", ""))
+}
+
+func (c listColumns) row(p models.ProblemListItem, selected, last bool) string {
+	cursor, title := "", p.Title
+	if selected {
+		cursor, title = design.ListCursor.Render(" ▶"), design.ListCursor.Render(title)
+	}
+	marks := " "
+	if p.Solved {
+		marks = design.Solved.Render("✓")
+	}
+	if last {
+		marks += design.LastWorkedOn.Render("●")
+	}
+	return c.join(cursor, strconv.Itoa(p.Id), title, diffStyle(p.Difficulty),
+		design.Help.Render(strings.Join(p.Tags, ", ")), marks)
+}
+
+// join lays one row out. Cells are measured as drawn, so coloured text and wide
+// characters still line up.
+func (c listColumns) join(cursor, id, title, difficulty, tags, marks string) string {
+	cell := func(text string, w int) string {
+		return layout.Fit(ansi.Truncate(text, w, "…"), w, 1)
+	}
+	gap := strings.Repeat(" ", listGap)
+
+	line := cell(cursor, listCursorWidth) + cell(id, c.id) + gap + cell(title, c.title) + gap +
+		cell(difficulty, c.difficulty) + gap
+	if c.tags > 0 {
+		line += cell(tags, c.tags) + gap
+	}
+	return line + cell(marks, listMarksWidth)
 }
 
 func diffStyle(difficulty string) string {
@@ -163,11 +341,4 @@ func diffStyle(difficulty string) string {
 	default:
 		return difficulty
 	}
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

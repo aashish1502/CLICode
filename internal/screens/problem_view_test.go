@@ -48,6 +48,10 @@ func TestProblemScreenAlwaysFitsTheTerminal(t *testing.T) {
 		"command":     {key("l"), key(":"), key("w")},
 		"long status": {key("l"), key(":"), key(strings.Repeat("z", 300)), key("enter")},
 		"picker":      {key("ctrl+l")},
+		"tests":       {key("t"), key("j")},
+		"test edit":   {key("t"), key("i"), long},
+		"edited test": {key("t"), key("i"), long, key("esc")},
+		"submissions": {key("t"), key("tab")},
 	}
 	for _, size := range [][2]int{{20, 6}, {60, 20}, {79, 24}, {80, 24}, {81, 25}, {120, 40}, {200, 50}} {
 		w, h := size[0], size[1]
@@ -107,11 +111,11 @@ func TestDescribeRendersAnIncompleteProblem(t *testing.T) {
 
 func TestNarrowTerminalShowsOnePaneAtATime(t *testing.T) {
 	var s tea.Model = NewProblemScreen(ProblemArgs{Problem: realProblem(t), Width: 60, Height: 20})
-	if v := s.View(); !strings.Contains(v, "Problem ─") || strings.Contains(v, "Editor ─") {
+	if v := s.View(); !strings.Contains(v, "Problem │") || strings.Contains(v, "Editor ─") {
 		t.Errorf("want only the problem pane:\n%s", v)
 	}
 	s, _ = s.Update(tea.KeyMsg{Type: tea.KeyCtrlW})
-	if v := s.View(); strings.Contains(v, "Problem ─") || !strings.Contains(v, "Editor ─") {
+	if v := s.View(); strings.Contains(v, "Problem │") || !strings.Contains(v, "Editor ─") {
 		t.Errorf("want only the editor pane after ctrl+w:\n%s", v)
 	}
 }

@@ -3,14 +3,6 @@ package design
 import "github.com/charmbracelet/lipgloss"
 
 var (
-	Border = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("63"))
-
-	ActiveBorder = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("#eb650c"))
-
 	// PaneBorder and PaneBorderActive colour the borders drawn by the layout
 	// package, which draws its own so labels can sit in them.
 	PaneBorder       = lipgloss.NewStyle().Foreground(lipgloss.Color("63"))

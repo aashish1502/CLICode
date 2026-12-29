@@ -23,6 +23,17 @@ const (
 	editorPane
 )
 
+// tab is what the left pane is showing.
+type tab int
+
+const (
+	descriptionTab tab = iota
+	testsTabID
+	submissionsTab
+)
+
+var tabNames = []string{"Problem", "Tests", "Submissions"}
+
 var (
 	cmdStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
 	cmdPrompt = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
@@ -41,7 +52,10 @@ type ProblemScreen struct {
 	langEdits          map[string]string
 	width              int
 	height             int
+	tab                tab
 	problemDescription viewport.Model
+	tests              testsTab
+	submissions        viewport.Model
 	codeEditor         editor.VimEditor
 	ready              bool
 	err                error
@@ -162,6 +176,8 @@ func (s ProblemScreen) paneWidths() (problem, code int) {
 
 func (s ProblemScreen) initViewports() ProblemScreen {
 	s.problemDescription = viewport.New(0, 0)
+	s.tests = newTestsTab(s.problem.TestCases)
+	s.submissions = viewport.New(0, 0)
 	s.codeEditor = editor.New(0, 0).WithClipboard(s.clipboard)
 	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(s.language))
 
@@ -177,6 +193,9 @@ func (s ProblemScreen) resize() ProblemScreen {
 	w, h := layout.Inner(problemWidth, bodyHeight)
 	s.problemDescription.Width, s.problemDescription.Height = w, h
 	s.problemDescription.SetContent(describe(s.problem, w))
+	s.tests = s.tests.resize(w, h)
+	s.submissions.Width, s.submissions.Height = w, h
+	s.submissions.SetContent(describeSubmissions(s.problem.Submissions, w))
 
 	s.codeEditor = s.codeEditor.SetSize(layout.Inner(codeWidth, bodyHeight))
 	return s
@@ -359,6 +378,13 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, nil
 		}
 
+		// ── Editing a test case: all keys go to its fields ────────────────────
+		if s.tests.editing {
+			var cmd tea.Cmd
+			s.tests, cmd = s.tests.Update(msg)
+			return s, cmd
+		}
+
 		// ── Editor pane — INSERT mode: all keys go to the vim editor ──────────
 		if s.activePane == editorPane && s.codeEditor.Mode == editor.Insert {
 			var cmd tea.Cmd
@@ -378,10 +404,9 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "m":
 				return s, func() tea.Msg { return NavigateToMenuMsg{} }
 			case "t":
-				if s.problem != nil {
-					p := s.problem
-					return s, func() tea.Msg { return NavigateToTestCaseMsg{Problem: p} }
-				}
+				s.activePane = problemPane
+				s.tab = testsTabID
+				return s, nil
 			case "ctrl+w":
 				s.activePane = problemPane
 				return s, nil
@@ -395,30 +420,87 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		// ── Problem description pane ──────────────────────────────────────────
+		// ── Left pane ─────────────────────────────────────────────────────────
 		switch msg.String() {
 		case "ctrl+c", "q":
 			return s, func() tea.Msg { return NavigateBackMsg{} }
 		case "m":
 			return s, func() tea.Msg { return NavigateToMenuMsg{} }
+		}
+		if !s.ready {
+			return s, nil
+		}
+		switch msg.String() {
 		case "t":
-			if s.problem != nil {
-				p := s.problem
-				return s, func() tea.Msg { return NavigateToTestCaseMsg{Problem: p} }
+			// Pressed again, t returns to the description.
+			if s.tab == testsTabID {
+				s.tab = descriptionTab
+			} else {
+				s.tab = testsTabID
 			}
+			return s, nil
+		case "tab":
+			s.tab = (s.tab + 1) % tab(len(tabNames))
+			return s, nil
+		case "shift+tab":
+			s.tab = (s.tab + tab(len(tabNames)) - 1) % tab(len(tabNames))
+			return s, nil
+		case "esc":
+			s.tab = descriptionTab
+			return s, nil
 		case "l", "right", "ctrl+w":
-			if s.err == nil {
-				s.activePane = editorPane
-			}
-		case "j", "down":
-			s.problemDescription.ScrollDown(1)
-		case "k", "up":
-			s.problemDescription.ScrollUp(1)
+			s.activePane = editorPane
+			return s, nil
 		case "ctrl+l":
 			return s.openLanguagePicker(), nil
 		}
+		return s.updateTab(msg)
+
+	default:
+		// Anything else is for the test fields: cursor blinks and ctrl+v.
+		if s.tests.editing {
+			var cmd tea.Cmd
+			s.tests, cmd = s.tests.Update(msg)
+			return s, cmd
+		}
 	}
 	return s, nil
+}
+
+// updateTab gives a key to whichever tab the left pane is showing.
+func (s ProblemScreen) updateTab(msg tea.KeyMsg) (ProblemScreen, tea.Cmd) {
+	var cmd tea.Cmd
+	switch s.tab {
+	case testsTabID:
+		s.tests, cmd = s.tests.Update(msg)
+	case submissionsTab:
+		s.submissions = scroll(s.submissions, msg)
+	default:
+		s.problemDescription = scroll(s.problemDescription, msg)
+	}
+	return s, cmd
+}
+
+func scroll(v viewport.Model, msg tea.KeyMsg) viewport.Model {
+	switch msg.String() {
+	case "j", "down":
+		v.ScrollDown(1)
+	case "k", "up":
+		v.ScrollUp(1)
+	case "ctrl+d":
+		v.HalfPageDown()
+	case "ctrl+u":
+		v.HalfPageUp()
+	}
+	return v
+}
+
+// scrollNote is how far down a viewport is, or nothing when it all fits.
+func scrollNote(v viewport.Model) string {
+	if v.TotalLineCount() <= v.Height {
+		return ""
+	}
+	return fmt.Sprintf("%d%%", int(v.ScrollPercent()*100))
 }
 
 func (s ProblemScreen) View() string {
@@ -453,15 +535,18 @@ func (s ProblemScreen) body() string {
 	problemWidth, codeWidth := s.paneWidths()
 	h := layout.BodyHeight(s.height)
 
-	note := ""
-	if s.problemDescription.TotalLineCount() > s.problemDescription.Height {
-		note = fmt.Sprintf("%d%%", int(s.problemDescription.ScrollPercent()*100))
-	}
 	problem := layout.Pane{
-		Title:  "Problem",
-		Note:   note,
-		Body:   s.problemDescription.View(),
+		Tabs:   tabNames,
+		Tab:    int(s.tab),
 		Active: s.activePane == problemPane,
+	}
+	switch s.tab {
+	case testsTabID:
+		problem.Body, problem.Note = s.tests.View(), s.tests.note()
+	case submissionsTab:
+		problem.Body, problem.Note = s.submissions.View(), scrollNote(s.submissions)
+	default:
+		problem.Body, problem.Note = s.problemDescription.View(), scrollNote(s.problemDescription)
 	}
 
 	line, col := s.codeEditor.Cursor()
@@ -499,8 +584,12 @@ func (s ProblemScreen) footer() string {
 
 	var hints []string
 	switch {
+	case s.tests.editing:
+		hints = []string{"esc done", "tab other field"}
+	case s.activePane == problemPane && s.tab == testsTabID:
+		hints = []string{"j/k select", "i edit", "l editor", "esc problem", "tab next tab", "q back", "m menu"}
 	case s.activePane == problemPane:
-		hints = []string{"j/k scroll", "l editor", "q back", "t tests", "^L language", "m menu"}
+		hints = []string{"j/k scroll", "l editor", "q back", "t tests", "tab next tab", "^L language", "m menu"}
 	case s.codeEditor.Mode == editor.Insert:
 		hints = []string{"esc normal mode"}
 	default:

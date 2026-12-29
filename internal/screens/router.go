@@ -19,7 +19,6 @@ const (
 	menuScreenID
 	listScreenID
 	problemScreenID
-	tcScreenID
 	settingsScreenID
 )
 
@@ -173,12 +172,6 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Writable:  r.data.Writable(),
 				Clipboard: editor.SystemClipboard{},
 			})
-		})
-
-	case NavigateToTestCaseMsg:
-		p := m.Problem
-		return r.navigate(Key{ID: tcScreenID, Arg: strconv.Itoa(p.ID)}, Single, func() tea.Model {
-			return NewTestCaseScreen(p, r.width, r.height)
 		})
 
 	case NavigateToSettingsMsg:

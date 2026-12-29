@@ -81,7 +81,9 @@ func BodyHeight(h int) int { return h - 2 }
 
 // Pane is a bordered box with labels set into its border.
 type Pane struct {
-	Title  string // top left
+	Title  string   // top left
+	Tabs   []string // shown instead of Title, with Tab picked out
+	Tab    int
 	Note   string // bottom right
 	Body   string
 	Active bool
@@ -104,19 +106,40 @@ func (p Pane) Render(w, h int) string {
 	side := border.Render("│")
 
 	rows := make([]string, 0, h)
-	rows = append(rows, border.Render("╭")+edge(p.Title, "", iw, border)+border.Render("╮"))
+	rows = append(rows, border.Render("╭")+edge(p.label(iw, border), "", iw, border)+border.Render("╮"))
 	for _, line := range strings.Split(Fit(p.Body, iw, ih), "\n") {
 		rows = append(rows, side+line+side)
 	}
-	rows = append(rows, border.Render("╰")+edge("", p.Note, iw, border)+border.Render("╯"))
+	rows = append(rows, border.Render("╰")+edge("", border.Render(p.Note), iw, border)+border.Render("╯"))
 	return strings.Join(rows, "\n")
 }
 
-// edge is a horizontal border w columns wide with a label at one end. A label
-// that does not fit is left out.
+// label is the text set into the top border: the title, or the tabs. When the
+// tabs do not all fit, only the open one is named.
+func (p Pane) label(w int, border lipgloss.Style) string {
+	if len(p.Tabs) == 0 {
+		return border.Render(p.Title)
+	}
+	names := make([]string, len(p.Tabs))
+	for i, name := range p.Tabs {
+		if i == p.Tab {
+			names[i] = design.Title.Render(name)
+		} else {
+			names[i] = border.Render(name)
+		}
+	}
+	all := strings.Join(names, border.Render(" │ "))
+	if ansi.StringWidth(all)+2 > w {
+		return names[p.Tab]
+	}
+	return all
+}
+
+// edge is a horizontal border w columns wide with an already coloured label at
+// one end. A label that does not fit is left out.
 func edge(left, right string, w int, border lipgloss.Style) string {
 	pad := func(s string) string {
-		if s == "" {
+		if ansi.StringWidth(s) == 0 {
 			return ""
 		}
 		return " " + s + " "
@@ -126,5 +149,5 @@ func edge(left, right string, w int, border lipgloss.Style) string {
 	if fill < 0 {
 		return border.Render(strings.Repeat("─", w))
 	}
-	return border.Render(left + strings.Repeat("─", fill) + right)
+	return left + border.Render(strings.Repeat("─", fill)) + right
 }
