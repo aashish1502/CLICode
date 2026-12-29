@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/aashish1502/clicode/internal/languages"
 	"github.com/aashish1502/clicode/internal/models"
@@ -367,5 +368,49 @@ func TestStatusClearsOnTheNextKeypress(t *testing.T) {
 	updated, _ := s.Update(key("j"))
 	if got := updated.(ProblemScreen).status; got != "" {
 		t.Errorf("status = %q after a keypress, want it cleared", got)
+	}
+}
+
+// Pasting code used to push the editor pane out of its box and break the screen.
+func TestPastingCodeKeepsTheScreenIntact(t *testing.T) {
+	for _, keys := range []string{"l", "li"} { // normal mode, insert mode
+		var s tea.Model = NewProblemScreen(ProblemArgs{
+			Problem:   problemWithStubs("python"),
+			Width:     80,
+			Height:    24,
+			Language:  "python",
+			Supported: supported("python"),
+		})
+		for _, k := range keys {
+			s, _ = s.Update(key(string(k)))
+		}
+		before := s.View()
+		s, _ = s.Update(tea.KeyMsg{
+			Type:  tea.KeyRunes,
+			Runes: []rune("def f(x):\r\tif x:\r\t\treturn 1\r\treturn 2\r"),
+			Paste: true,
+		})
+		after := s.View()
+
+		if lipgloss.Height(after) != lipgloss.Height(before) || lipgloss.Width(after) != lipgloss.Width(before) {
+			t.Errorf("keys %q: the screen went from %dx%d to %dx%d after a paste", keys,
+				lipgloss.Width(before), lipgloss.Height(before), lipgloss.Width(after), lipgloss.Height(after))
+		}
+		if !strings.Contains(after, "return 2") {
+			t.Errorf("keys %q: the pasted code is not on screen", keys)
+		}
+	}
+}
+
+func TestPasteIntoTheCommandLineStopsAtALineBreak(t *testing.T) {
+	var s tea.Model = NewProblemScreen(ProblemArgs{
+		Problem: problemWithStubs("python"), Width: 80, Height: 24, Supported: supported("python"),
+	})
+	for _, k := range []string{"l", ":"} {
+		s, _ = s.Update(key(k))
+	}
+	s, _ = s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("w\rrm"), Paste: true})
+	if got := s.(ProblemScreen).cmdBuf; got != "w" {
+		t.Errorf("command line = %q, want %q", got, "w")
 	}
 }

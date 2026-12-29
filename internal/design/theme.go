@@ -11,6 +11,15 @@ var (
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(lipgloss.Color("#eb650c"))
 
+	// PaneBorder and PaneBorderActive colour the borders drawn by the layout
+	// package, which draws its own so labels can sit in them.
+	PaneBorder       = lipgloss.NewStyle().Foreground(lipgloss.Color("63"))
+	PaneBorderActive = lipgloss.NewStyle().Foreground(lipgloss.Color("#eb650c"))
+
+	Label = lipgloss.NewStyle().
+		Foreground(lipgloss.Color("39")).
+		Bold(true)
+
 	Title = lipgloss.NewStyle().
 		Bold(true).
 		Foreground(lipgloss.Color("230"))

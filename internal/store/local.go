@@ -54,10 +54,14 @@ func (d *DB) SaveSolution(ctx context.Context, problemID int, language, code str
 //
 // Pass an empty language to leave the recorded one alone -- opening a problem
 // before a language has been chosen should not blank the previous choice.
+//
+// last_opened_at is in whole seconds, so two problems opened within the same
+// second would tie. Each open is therefore recorded as at least one more than
+// the highest value so far, which keeps LastOpened unambiguous.
 func (d *DB) MarkOpened(ctx context.Context, problemID int, language string) error {
 	_, err := d.db.ExecContext(ctx, `
 		INSERT INTO progress (problem_id, last_language, last_opened_at)
-		VALUES (?, ?, ?)
+		VALUES (?, ?, MAX(?, (SELECT COALESCE(MAX(last_opened_at), 0) + 1 FROM progress)))
 		ON CONFLICT(problem_id) DO UPDATE SET
 			last_opened_at = excluded.last_opened_at,
 			last_language  = CASE WHEN excluded.last_language = ''

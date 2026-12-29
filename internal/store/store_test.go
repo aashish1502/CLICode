@@ -282,6 +282,25 @@ func TestLastOpenedIsTheMostRecent(t *testing.T) {
 	}
 }
 
+// Opens within the same second must still have an order.
+func TestLastOpenedBreaksTiesWithinASecond(t *testing.T) {
+	ctx := context.Background()
+	db := open(t)
+
+	for _, id := range []int{3, 9, 5, 3, 9, 3} {
+		if err := db.MarkOpened(ctx, id, ""); err != nil {
+			t.Fatalf("MarkOpened(%d): %v", id, err)
+		}
+		got, err := db.LastOpened(ctx)
+		if err != nil {
+			t.Fatalf("LastOpened: %v", err)
+		}
+		if got != id {
+			t.Errorf("LastOpened = %d straight after opening %d", got, id)
+		}
+	}
+}
+
 func TestMarkOpenedWithNoLanguageKeepsThePreviousOne(t *testing.T) {
 	ctx := context.Background()
 	db := open(t)

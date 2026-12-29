@@ -7,6 +7,7 @@ import (
 
 	"github.com/aashish1502/clicode/internal/catalog"
 	"github.com/aashish1502/clicode/internal/config"
+	"github.com/aashish1502/clicode/internal/editor"
 	"github.com/aashish1502/clicode/internal/languages"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -134,6 +135,12 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		r.lastProblemID = m.ProblemID
 		id := m.ProblemID
 
+		// Recorded here rather than in the build function below, which is
+		// skipped when the screen is reused from the stack or the cache.
+		if err := r.data.MarkOpened(context.Background(), id, ""); err != nil {
+			log.Printf("could not record problem %d as opened: %v", id, err)
+		}
+
 		return r.navigate(Key{ID: problemScreenID, Arg: strconv.Itoa(id)}, Single, func() tea.Model {
 			ctx := context.Background()
 
@@ -155,10 +162,6 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				saved = nil
 			}
 
-			if merr := r.data.MarkOpened(ctx, id, ""); merr != nil {
-				log.Printf("could not record problem %d as opened: %v", id, merr)
-			}
-
 			return NewProblemScreen(ProblemArgs{
 				Problem:   problem,
 				Err:       err,
@@ -168,6 +171,7 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Supported: r.supported,
 				Saved:     saved,
 				Writable:  r.data.Writable(),
+				Clipboard: editor.SystemClipboard{},
 			})
 		})
 

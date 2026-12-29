@@ -99,37 +99,6 @@ func (p *Problem) ValidateProblem() error {
 	return &ValidationError{ID: p.ID, Missing: missing}
 }
 
-// Format renders a problem as the plain text shown in the description pane.
-// It never fails: a problem that is missing pieces renders the pieces it has.
-// Call ValidateProblem separately when completeness actually matters.
-func (p *Problem) Format() string {
-	var sb strings.Builder
-
-	sb.WriteString(fmt.Sprintf("%v %s [%s] \n", p.ID, p.Title, p.Difficulty))
-	sb.WriteString(fmt.Sprintf("Platform: %s\n\n", p.Platform))
-	sb.WriteString(p.Description + " \n\n")
-
-	for _, t := range p.Examples {
-		sb.WriteString(fmt.Sprintf("  - %v\n", t.Input))
-		sb.WriteString(fmt.Sprintf("  - %v\n", t.Output))
-		if len(t.Explanation) != 0 {
-			sb.WriteString(fmt.Sprintf(" - %v\n", t.Explanation))
-		}
-	}
-
-	if len(p.Constraints) > 0 {
-		sb.WriteString("Constraints: \n\n")
-		sb.WriteString(fmt.Sprintf("%v\n", strings.Join(p.Constraints, "\n")))
-	}
-
-	if len(p.Tags) > 0 {
-		sb.WriteString("Tags: ")
-		sb.WriteString(fmt.Sprintf("%v", strings.Join(p.Tags, ", ")))
-	}
-
-	return sb.String()
-}
-
 func (p *Problem) FormatTestCase(index int) string {
 	if index < 0 || index >= len(p.TestCases) {
 		return "No test case available."

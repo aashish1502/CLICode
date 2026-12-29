@@ -39,28 +39,6 @@ func TestExampleUnmarshalsExplanation(t *testing.T) {
 	}
 }
 
-func TestFormatIncludesExplanation(t *testing.T) {
-	p := complete()
-	p.Examples[0].Explanation = "2 + 7 = 9"
-
-	if out := p.Format(); !strings.Contains(out, "2 + 7 = 9") {
-		t.Errorf("Format() dropped the explanation:\n%s", out)
-	}
-}
-
-// Format is deliberately total: an incomplete problem still renders whatever it
-// has, so a validation failure can never blank the description pane.
-func TestFormatRendersIncompleteProblem(t *testing.T) {
-	p := Problem{ID: 7, Title: "Partial", Description: "Only some fields."}
-
-	out := p.Format()
-	for _, want := range []string{"Partial", "Only some fields."} {
-		if !strings.Contains(out, want) {
-			t.Errorf("Format() missing %q:\n%s", want, out)
-		}
-	}
-}
-
 func TestValidateProblem(t *testing.T) {
 	tests := []struct {
 		name    string

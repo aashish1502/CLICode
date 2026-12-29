@@ -9,6 +9,7 @@ import (
 	"github.com/aashish1502/clicode/internal/design"
 	"github.com/aashish1502/clicode/internal/editor"
 	"github.com/aashish1502/clicode/internal/languages"
+	"github.com/aashish1502/clicode/internal/layout"
 	"github.com/aashish1502/clicode/internal/models"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
@@ -59,6 +60,8 @@ type ProblemScreen struct {
 
 	// picker is the modal language list, opened with ctrl+l.
 	picker languagePicker
+
+	clipboard editor.Clipboard
 }
 
 // ProblemArgs is everything the router hands a problem screen.
@@ -89,6 +92,9 @@ type ProblemArgs struct {
 	// Writable is false when the catalog has no database behind it, so ":w"
 	// can say so rather than appearing to work.
 	Writable bool
+
+	// Clipboard is what yy, dd and p use. Nil keeps yanks inside the editor.
+	Clipboard editor.Clipboard
 }
 
 func NewProblemScreen(a ProblemArgs) ProblemScreen {
@@ -101,6 +107,7 @@ func NewProblemScreen(a ProblemArgs) ProblemScreen {
 		problem:    a.Problem,
 		supported:  a.Supported,
 		writable:   a.Writable,
+		clipboard:  a.Clipboard,
 	}
 	for lang, code := range a.Saved {
 		s.langEdits[lang] = code
@@ -139,19 +146,39 @@ func (s ProblemScreen) initialLanguage(preferred string) string {
 	return langs[0].ID
 }
 
-func (s ProblemScreen) paneWidth() int  { return (s.width / 2) - 4 }
-func (s ProblemScreen) paneHeight() int { return s.height - 4 }
+// splitMinWidth is the narrowest terminal that fits both panes side by side.
+// Below it the active pane gets the whole width and ctrl+w switches.
+const splitMinWidth = 80
+
+func (s ProblemScreen) split() bool { return s.width >= splitMinWidth }
+
+// paneWidths returns the outer width of each pane, borders included.
+func (s ProblemScreen) paneWidths() (problem, code int) {
+	if !s.split() {
+		return s.width, s.width
+	}
+	return s.width / 2, s.width - s.width/2
+}
 
 func (s ProblemScreen) initViewports() ProblemScreen {
-	pw, ph := s.paneWidth(), s.paneHeight()
-
-	s.problemDescription = viewport.New(pw, ph)
-	s.problemDescription.SetContent(s.problem.Format())
-
-	s.codeEditor = editor.New(pw, ph)
+	s.problemDescription = viewport.New(0, 0)
+	s.codeEditor = editor.New(0, 0).WithClipboard(s.clipboard)
 	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(s.language))
 
 	s.ready = true
+	return s.resize()
+}
+
+// resize fits both panes to the terminal, rewrapping the description.
+func (s ProblemScreen) resize() ProblemScreen {
+	problemWidth, codeWidth := s.paneWidths()
+	bodyHeight := layout.BodyHeight(s.height)
+
+	w, h := layout.Inner(problemWidth, bodyHeight)
+	s.problemDescription.Width, s.problemDescription.Height = w, h
+	s.problemDescription.SetContent(describe(s.problem, w))
+
+	s.codeEditor = s.codeEditor.SetSize(layout.Inner(codeWidth, bodyHeight))
 	return s
 }
 
@@ -280,10 +307,7 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, nil
 		}
 		if s.ready {
-			pw, ph := s.paneWidth(), s.paneHeight()
-			s.problemDescription.Height = ph
-			s.problemDescription.Width = pw
-			s.codeEditor = s.codeEditor.SetSize(pw, ph)
+			s = s.resize()
 		}
 		return s, nil
 
@@ -325,7 +349,12 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				s.cmdBuf = ""
 				return updated, cmd
 			case tea.KeyRunes:
-				s.cmdBuf += string(msg.Runes)
+				// The command line is one line: a paste stops at its first break.
+				text := string(msg.Runes)
+				if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+					text = text[:i]
+				}
+				s.cmdBuf += text
 			}
 			return s, nil
 		}
@@ -353,7 +382,7 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					p := s.problem
 					return s, func() tea.Msg { return NavigateToTestCaseMsg{Problem: p} }
 				}
-			case "h", "left", "ctrl+w":
+			case "ctrl+w":
 				s.activePane = problemPane
 				return s, nil
 			case "ctrl+l":
@@ -404,44 +433,80 @@ func (s ProblemScreen) View() string {
 	}
 
 	if s.picker.open {
-		return s.picker.View(s.width, s.height, s.language)
+		return layout.Fit(s.picker.View(s.width, s.height, s.language), s.width, s.height)
 	}
+	return layout.Screen(s.header(), s.body(), s.footer(), s.width, s.height)
+}
 
-	pw := s.paneWidth()
+func (s ProblemScreen) header() string {
+	left := " " + design.Help.Render("CLICode ›") + " " + design.Title.Render(s.problem.Title) +
+		"   " + diffStyle(s.problem.Difficulty)
 
-	problemStyle := design.Border.Width(pw)
-	editorStyle := design.Border.Width(pw)
-	if s.activePane == problemPane {
-		problemStyle = design.ActiveBorder.Width(pw)
-	} else {
-		editorStyle = design.ActiveBorder.Width(pw)
-	}
-
-	problemView := problemStyle.Render(s.problemDescription.View())
-	editorView := editorStyle.Render(s.codeEditor.View())
-
-	// Title shows the problem name and current language.
 	lang := languages.Get(s.language).DisplayName
 	if _, ok := s.problem.GetCodeStub(s.language); !ok {
-		lang += " · no starter code"
+		lang += design.Help.Render(" · no starter code")
 	}
-	title := design.Title.Render(fmt.Sprintf("CLICode — %s  [%s]", s.problem.Title, lang))
+	return layout.Bar(left, lang+" ", s.width)
+}
 
-	content := lipgloss.JoinHorizontal(lipgloss.Top, problemView, editorView)
+func (s ProblemScreen) body() string {
+	problemWidth, codeWidth := s.paneWidths()
+	h := layout.BodyHeight(s.height)
 
-	// Bottom bar: vim mode indicator OR command input.
-	var bottomBar string
+	note := ""
+	if s.problemDescription.TotalLineCount() > s.problemDescription.Height {
+		note = fmt.Sprintf("%d%%", int(s.problemDescription.ScrollPercent()*100))
+	}
+	problem := layout.Pane{
+		Title:  "Problem",
+		Note:   note,
+		Body:   s.problemDescription.View(),
+		Active: s.activePane == problemPane,
+	}
+
+	line, col := s.codeEditor.Cursor()
+	code := layout.Pane{
+		Title:  "Editor",
+		Note:   fmt.Sprintf("%d:%d", line, col),
+		Body:   s.codeEditor.View(),
+		Active: s.activePane == editorPane,
+	}
+
+	switch {
+	case s.split():
+		return lipgloss.JoinHorizontal(lipgloss.Top, problem.Render(problemWidth, h), code.Render(codeWidth, h))
+	case s.activePane == editorPane:
+		return code.Render(codeWidth, h)
+	default:
+		return problem.Render(problemWidth, h)
+	}
+}
+
+// footer shows the command being typed, else the last command's result, else
+// the keys that do something right now.
+func (s ProblemScreen) footer() string {
 	if s.cmdMode {
-		bottomBar = cmdPrompt.Render(":") + cmdStyle.Render(s.cmdBuf)
-	} else if s.status != "" {
-		bottomBar = design.Help.Render(s.status)
-	} else if s.activePane == editorPane {
-		bottomBar = s.codeEditor.ModeString()
-	} else {
-		bottomBar = design.Help.Render("l/ctrl+w: editor  j/k: scroll  ctrl+l: language  t: tests  m: menu  q: back")
+		return " " + cmdPrompt.Render(":") + cmdStyle.Render(s.cmdBuf)
 	}
 
-	return lipgloss.JoinVertical(lipgloss.Left, title, content, bottomBar)
+	mode := " "
+	if s.activePane == editorPane {
+		mode += s.codeEditor.ModeString() + "   "
+	}
+	if s.status != "" {
+		return mode + s.status
+	}
+
+	var hints []string
+	switch {
+	case s.activePane == problemPane:
+		hints = []string{"j/k scroll", "l editor", "q back", "t tests", "^L language", "m menu"}
+	case s.codeEditor.Mode == editor.Insert:
+		hints = []string{"esc normal mode"}
+	default:
+		hints = []string{"i insert", ":w save", "^W problem", "t tests", "^L language", "m menu"}
+	}
+	return mode + design.Help.Render(layout.Hints(hints, s.width-lipgloss.Width(mode)))
 }
 
 func (s ProblemScreen) renderError() string {
@@ -449,7 +514,7 @@ func (s ProblemScreen) renderError() string {
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color("196")).
 		Padding(2, 4).
-		Width(s.width - 10).
+		Width(max(1, s.width-10)).
 		Align(lipgloss.Center)
 
 	content := lipgloss.JoinVertical(
@@ -461,5 +526,7 @@ func (s ProblemScreen) renderError() string {
 		design.Help.Render("Press 'm' for menu  |  'q' to quit"),
 	)
 
-	return lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, box.Render(content))
+	return layout.Fit(
+		lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, box.Render(content)),
+		s.width, s.height)
 }

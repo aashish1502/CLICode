@@ -2,10 +2,14 @@
 package editor
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Mode represents the current Vim editing mode.
@@ -24,6 +28,9 @@ var (
 	modeNormal = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214"))
 	modeInsert = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 	tildeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+
+	lineNumber        = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	lineNumberCurrent = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
 )
 
 // VimEditor is a self-contained Vim-modal editor that implements the Bubble Tea
@@ -32,12 +39,16 @@ type VimEditor struct {
 	lines   []string
 	row     int
 	col     int
-	scroll  int
+	scroll  int // first visible line
+	left    int // first visible column, in runes
 	height  int
 	width   int
 	Mode    Mode
 	yank    string // line yank buffer
 	pending string // buffered first key of a two-key sequence (dd, yy, gg)
+
+	clipboard Clipboard // nil means yanks stay inside the editor
+	yankOnly  bool      // the last yank never reached the clipboard
 }
 
 // New returns an empty VimEditor sized to width × height.
@@ -50,22 +61,29 @@ func New(width, height int) VimEditor {
 	}
 }
 
+// WithClipboard connects yy, dd, p and P to a clipboard.
+func (e VimEditor) WithClipboard(c Clipboard) VimEditor {
+	e.clipboard = c
+	return e
+}
+
 // SetSize resizes the editor viewport.
 func (e VimEditor) SetSize(width, height int) VimEditor {
 	e.width = width
 	e.height = height
-	return e.clampScroll()
+	return e.clampScroll().clampLeft()
 }
 
 // SetValue replaces the buffer contents and resets the cursor.
 func (e VimEditor) SetValue(content string) VimEditor {
-	e.lines = strings.Split(content, "\n")
+	e.lines = strings.Split(normalizeNewlines(content), "\n")
 	if len(e.lines) == 0 {
 		e.lines = []string{""}
 	}
 	e.row = 0
 	e.col = 0
 	e.scroll = 0
+	e.left = 0
 	e.pending = ""
 	return e
 }
@@ -145,6 +163,25 @@ func leadingSpaces(line string) string {
 	return b.String()
 }
 
+// normalizeNewlines turns CRLF and bare CR into LF. Many terminals send CR for
+// the line breaks in pasted text.
+func normalizeNewlines(text string) string {
+	return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
+}
+
+// sanitize makes text from outside safe to hold in the buffer. Tabs become four
+// spaces, matching the Tab key. Other control characters are dropped: drawn to
+// the terminal, they would move the cursor or change colours.
+func sanitize(text string) string {
+	text = strings.ReplaceAll(normalizeNewlines(text), "\t", "    ")
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 // ── Insert-mode operations ────────────────────────────────────────────────────
 
 func (e VimEditor) insertRune(r rune) VimEditor {
@@ -157,6 +194,38 @@ func (e VimEditor) insertRune(r rune) VimEditor {
 	e.lines[e.row] = string(newLine)
 	e.col++
 	return e
+}
+
+// insertText inserts already sanitized text at the cursor, splitting it into
+// real lines. Unlike typing Enter it adds no indentation: pasted code brings its
+// own. The cursor ends after the text, or on its last character in normal mode.
+func (e VimEditor) insertText(text string) VimEditor {
+	if text == "" {
+		return e
+	}
+	line := []rune(e.currentLine())
+	col := min(e.col, len(line))
+
+	inserted := strings.Split(text, "\n")
+	last := len(inserted) - 1
+	endCol := len([]rune(inserted[last]))
+	if last == 0 {
+		endCol += col
+	}
+	inserted[0] = string(line[:col]) + inserted[0]
+	inserted[last] += string(line[col:])
+
+	newLines := make([]string, 0, len(e.lines)+last)
+	newLines = append(newLines, e.lines[:e.row]...)
+	newLines = append(newLines, inserted...)
+	newLines = append(newLines, e.lines[e.row+1:]...)
+	e.lines = newLines
+	e.row += last
+	e.col = endCol
+	if e.Mode == Normal {
+		e.col--
+	}
+	return e.clampCol().clampScroll()
 }
 
 func (e VimEditor) insertNewline() VimEditor {
@@ -200,7 +269,7 @@ func (e VimEditor) backspace() VimEditor {
 // ── Normal-mode operations ────────────────────────────────────────────────────
 
 func (e VimEditor) deleteLine() VimEditor {
-	e.yank = e.currentLine() + "\n"
+	e = e.yankLine()
 	if len(e.lines) == 1 {
 		e.lines[0] = ""
 		e.col = 0
@@ -212,22 +281,51 @@ func (e VimEditor) deleteLine() VimEditor {
 }
 
 func (e VimEditor) yankLine() VimEditor {
-	e.yank = e.currentLine() + "\n"
+	return e.setYank(e.currentLine() + "\n")
+}
+
+// setYank records text for p, and offers it to the system clipboard.
+func (e VimEditor) setYank(text string) VimEditor {
+	e.yank = text
+	e.yankOnly = e.clipboard == nil || e.clipboard.Write(text) != nil
 	return e
 }
 
+// yanked returns what p should insert: the system clipboard when it is usable,
+// otherwise the last line yanked here. A yank the clipboard refused wins over
+// whatever older text the clipboard still holds.
+func (e VimEditor) yanked() string {
+	if e.clipboard != nil && !e.yankOnly {
+		if text, err := e.clipboard.Read(); err == nil && text != "" {
+			return text
+		}
+	}
+	return e.yank
+}
+
+// paste implements p and P. As in vim, text ending in a newline is whole lines
+// and goes below or above the current one; anything else goes in at the cursor.
 func (e VimEditor) paste(above bool) VimEditor {
-	if e.yank == "" {
+	text := sanitize(e.yanked())
+	if text == "" {
 		return e
 	}
-	content := strings.TrimSuffix(e.yank, "\n")
+
+	if !strings.HasSuffix(text, "\n") {
+		if !above && e.currentLine() != "" {
+			e.col++
+		}
+		return e.insertText(text)
+	}
+
+	content := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	at := e.row + 1
 	if above {
 		at = e.row
 	}
-	newLines := make([]string, 0, len(e.lines)+1)
+	newLines := make([]string, 0, len(e.lines)+len(content))
 	newLines = append(newLines, e.lines[:at]...)
-	newLines = append(newLines, content)
+	newLines = append(newLines, content...)
 	newLines = append(newLines, e.lines[at:]...)
 	e.lines = newLines
 	e.row = at
@@ -290,6 +388,17 @@ func (e VimEditor) Update(msg tea.Msg) (VimEditor, tea.Cmd) {
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
 		return e, nil
+	}
+	e, cmd := e.updateKey(key)
+	return e.clampLeft(), cmd
+}
+
+func (e VimEditor) updateKey(key tea.KeyMsg) (VimEditor, tea.Cmd) {
+	// A terminal paste arrives as one key message holding all the text, line
+	// breaks included. It is text in either mode, never commands.
+	if key.Paste {
+		e.pending = ""
+		return e.insertText(sanitize(string(key.Runes))), nil
 	}
 	if e.Mode == Insert {
 		return e.updateInsert(key)
@@ -469,76 +578,114 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 
 // ── View ──────────────────────────────────────────────────────────────────────
 
-// View renders the editor content into a string that fits exactly within the
-// configured width × height. Lines longer than width are truncated so the
-// border around the editor never changes size.
+// Cursor returns the cursor's line and column, counted from 1.
+func (e VimEditor) Cursor() (line, col int) { return e.row + 1, e.col + 1 }
+
+// gutterWidth is the room line numbers take: at least two digits, plus a space
+// on either side.
+func (e VimEditor) gutterWidth() int {
+	return max(2, len(strconv.Itoa(len(e.lines)))) + 2
+}
+
+// textWidth is what is left for code beside the line numbers.
+func (e VimEditor) textWidth() int { return max(1, e.width-e.gutterWidth()) }
+
+// glyph is how a rune is drawn, and how many columns it takes. Buffers can come
+// from a saved solution or starter code, so they may hold tabs and control
+// characters that the terminal must not see raw.
+func glyph(r rune) (string, int) {
+	switch {
+	case r == '\t':
+		return "    ", 4
+	case unicode.IsControl(r):
+		return "?", 1
+	}
+	return string(r), ansi.StringWidth(string(r))
+}
+
+// clampLeft scrolls sideways just far enough to keep the cursor on screen.
+func (e VimEditor) clampLeft() VimEditor {
+	if e.col < e.left {
+		e.left = e.col
+	}
+	runes := []rune(e.currentLine())
+	used := 1 // the cursor itself, when it sits past the end of the line
+	if e.col < len(runes) {
+		_, used = glyph(runes[e.col])
+	}
+	first := e.col
+	for first > 0 {
+		_, w := glyph(runes[first-1])
+		if used+w > e.textWidth() {
+			break
+		}
+		used += w
+		first--
+	}
+	e.left = max(e.left, first)
+	return e
+}
+
+// View renders the buffer with line numbers, never larger than the configured
+// width × height. Lines too long to fit scroll sideways with the cursor; "…"
+// marks one that continues past the right edge.
 func (e VimEditor) View() string {
 	if e.height <= 0 || e.width <= 0 {
 		return ""
 	}
 
-	end := e.scroll + e.height
-	if end > len(e.lines) {
-		end = len(e.lines)
+	digits := e.gutterWidth() - 2
+	rows := make([]string, 0, e.height)
+	for row := e.scroll; row < len(e.lines) && len(rows) < e.height; row++ {
+		style := lineNumber
+		if row == e.row {
+			style = lineNumberCurrent
+		}
+		rows = append(rows, style.Render(fmt.Sprintf(" %*d ", digits, row+1))+e.renderLine(row))
 	}
-	visible := e.lines[e.scroll:end]
+	for len(rows) < e.height {
+		rows = append(rows, tildeStyle.Render(" ~"))
+	}
+	return strings.Join(rows, "\n")
+}
+
+func (e VimEditor) renderLine(row int) string {
+	cursor := cursorNormal
+	if e.Mode == Insert {
+		cursor = cursorInsert
+	}
+	runes := []rune(e.lines[row])
+	width := e.textWidth()
 
 	var sb strings.Builder
-	for i, line := range visible {
-		if i > 0 {
-			sb.WriteByte('\n')
-		}
-		absRow := e.scroll + i
-		runes := []rune(line)
+	used := 0
+	for i := e.left; i < len(runes); i++ {
+		g, w := glyph(runes[i])
+		isCursor := row == e.row && i == e.col
 
-		// Truncate runes to editor width so long lines never push the border out.
-		maxVisible := e.width
-		if len(runes) > maxVisible {
-			runes = runes[:maxVisible]
+		// Keep a column for the marker, unless the cursor is what needs it.
+		if i < len(runes)-1 && used+w > width-1 && !isCursor || used+w > width {
+			if used < width {
+				sb.WriteString(tildeStyle.Render("…"))
+			}
+			return sb.String()
 		}
-
-		if absRow != e.row {
-			sb.WriteString(string(runes))
-			continue
+		if isCursor {
+			g = cursor.Render(g)
 		}
-
-		// Render cursor on the active row.
-		col := e.col
-		if col > len(runes) {
-			col = len(runes)
-		}
-
-		before := string(runes[:col])
-		var curCh string
-		var after string
-		if col < len(runes) {
-			curCh = string(runes[col])
-			after = string(runes[col+1:])
-		} else {
-			curCh = " " // cursor past end of line
-		}
-
-		if e.Mode == Insert {
-			sb.WriteString(before + cursorInsert.Render(curCh) + after)
-		} else {
-			sb.WriteString(before + cursorNormal.Render(curCh) + after)
-		}
+		sb.WriteString(g)
+		used += w
 	}
-
-	// Fill remaining lines with vim-style tildes.
-	rendered := end - e.scroll
-	for i := rendered; i < e.height; i++ {
-		sb.WriteByte('\n')
-		sb.WriteString(tildeStyle.Render("~"))
+	if row == e.row && e.col >= len(runes) && used < width {
+		sb.WriteString(cursor.Render(" "))
 	}
-
 	return sb.String()
 }
 
 // ModeString returns a status-bar string for the current mode.
 func (e VimEditor) ModeString() string {
 	if e.Mode == Insert {
-		return modeInsert.Render("-- INSERT --")
+		return modeInsert.Render("INSERT")
 	}
-	return modeNormal.Render("-- NORMAL --")
+	return modeNormal.Render("NORMAL")
 }

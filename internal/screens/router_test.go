@@ -264,6 +264,22 @@ func TestLastOpenedSurvivesARestart(t *testing.T) {
 	}
 }
 
+// Returning to a problem reuses its cached screen instead of rebuilding it. That
+// still counts as opening it.
+func TestReturningToACachedProblemIsRememberedAfterARestart(t *testing.T) {
+	r := newTestRouter(t)
+	r, _ = send(t, r, NavigateToProblemListMsg{})
+	for _, id := range []int{1, 2, 1} {
+		r, _ = send(t, r, NavigateToProblemMsg{ProblemID: id})
+		r, _ = send(t, r, NavigateBackMsg{})
+	}
+
+	restarted := newRouterSharingHome(t)
+	if restarted.lastProblemID != 1 {
+		t.Errorf("lastProblemID after restart = %d, want 1", restarted.lastProblemID)
+	}
+}
+
 func TestProblemListComesFromTheCatalog(t *testing.T) {
 	r := newTestRouter(t)
 	r, _ = send(t, r, NavigateToProblemListMsg{})
