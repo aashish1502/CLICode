@@ -14,6 +14,7 @@ import (
 	"github.com/aashish1502/clicode/internal/editor"
 	"github.com/aashish1502/clicode/internal/languages"
 	"github.com/aashish1502/clicode/internal/layout"
+	"github.com/aashish1502/clicode/internal/models"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -25,6 +26,8 @@ const (
 	listScreenID
 	problemScreenID
 	settingsScreenID
+	themeScreenID
+	recoveryScreenID
 )
 
 // refresher is implemented by screens whose displayed data can go stale while
@@ -53,10 +56,30 @@ type Router struct {
 	// interface so the store, and later the API, stay invisible to screens.
 	data catalog.Catalog
 
+	// stored is what the database last held for each open problem, so that an
+	// autosave with nothing new to write does nothing.
+	stored map[int]storedWork
+
+	// interrupted is work left by a run that crashed, until the user has said
+	// what to do with it.
+	interrupted []models.DraftInfo
+
+	// losing is non-empty while the quit prompt is up.
+	losing []string
+
 	// supported is the set of languages the editor may open a buffer in,
 	// resolved once at startup. It is static today; when the API supplies it
 	// this becomes a refreshable snapshot rather than a constant.
 	supported []languages.Language
+}
+
+// autosaveInterval is the most work an unexpected exit can lose.
+const autosaveInterval = 10 * time.Second
+
+// storedWork is the unsaved work and language the database has for a problem.
+type storedWork struct {
+	drafts   models.Drafts
+	language string
 }
 
 // problemKey identifies the screen for one problem.
@@ -94,6 +117,10 @@ func NewRouter() Router {
 		cfgErr:        cfgErr,
 		supported:     supported,
 		data:          data,
+		stored:        map[int]storedWork{},
+	}
+	if r.interrupted, err = data.Interrupted(context.Background()); err != nil {
+		log.Printf("could not check for work left by a crash: %v", err)
 	}
 	r.stack.reset(Key{ID: titleScreenID}, NewTitleScreen(r.bootReport(), 0, 0))
 	return r
@@ -129,6 +156,11 @@ func (r Router) bootReport() []bootLine {
 		problems.value = fmt.Sprintf("%d LOADED, %d SOLVED", len(items), solved)
 	}
 
+	exit := bootLine{label: "LAST EXIT", value: "OK"}
+	if len(r.interrupted) > 0 {
+		exit.value, exit.bad = "UNEXPECTED", true
+	}
+
 	return []bootLine{
 		settings,
 		database,
@@ -136,6 +168,7 @@ func (r Router) bootReport() []bootLine {
 		{label: "LANGUAGES", value: strconv.Itoa(len(r.supported))},
 		{label: "DISPLAY", value: strings.ToUpper(design.Current().Name)},
 		{label: "LAST SESSION", value: last},
+		exit,
 	}
 }
 
@@ -149,11 +182,68 @@ func (r Router) Close() error {
 }
 
 func (r Router) Init() tea.Cmd {
-	blink := cursorBlink()
+	timers := tea.Batch(cursorBlink(), autosaveTick())
 	if m, ok := r.stack.current(); ok {
-		return tea.Batch(m.Init(), blink)
+		return tea.Batch(m.Init(), timers)
 	}
-	return blink
+	return timers
+}
+
+func autosaveTick() tea.Cmd {
+	return tea.Tick(autosaveInterval, func(time.Time) tea.Msg { return autosaveTickMsg{} })
+}
+
+// autosave stores the unsaved work of every open problem, and tells their
+// screens if there was anything new to store.
+func (r Router) autosave() {
+	if !r.data.Writable() {
+		return
+	}
+	ctx := context.Background()
+	stored, failed := false, error(nil)
+	for _, p := range r.stack.problems() {
+		id, drafts := p.problem.ID, p.drafts()
+		last := r.stored[id]
+		if drafts.Equal(last.drafts) {
+			continue
+		}
+		if err := r.data.SaveDrafts(ctx, id, drafts); err != nil {
+			log.Printf("autosave: %v", err)
+			failed = err
+			continue
+		}
+		last.drafts = drafts
+		r.stored[id] = last
+		stored = true
+	}
+	if stored || failed != nil {
+		r.stack.deliverAll(autosavedMsg{At: time.Now(), Err: failed})
+	}
+
+	// Come back in the language being worked in, saved or not. Only the visible
+	// problem: recording the others would make them the last one opened.
+	if p, ok := r.visibleProblem(); ok && p.language != r.stored[p.problem.ID].language {
+		if err := r.data.MarkOpened(ctx, p.problem.ID, p.language); err != nil {
+			log.Printf("could not record the language for problem %d: %v", p.problem.ID, err)
+			return
+		}
+		last := r.stored[p.problem.ID]
+		last.language = p.language
+		r.stored[p.problem.ID] = last
+	}
+}
+
+func (r Router) visibleProblem() (ProblemScreen, bool) {
+	m, _ := r.stack.current()
+	p, ok := m.(ProblemScreen)
+	return p, ok && p.problem != nil
+}
+
+// Shutdown stores unsaved work and records a normal exit. Call it once the
+// program has stopped by itself, before Close.
+func (r Router) Shutdown() error {
+	r.autosave()
+	return r.data.EndRun(context.Background())
 }
 
 // cursorBlink schedules the next blink. The router keeps the only timer, so
@@ -163,14 +253,38 @@ func cursorBlink() tea.Cmd {
 }
 
 func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Leaving a screen stores its work first. This runs ahead of everything
+	// below because opening the next problem records it as the latest one.
+	switch msg.(type) {
+	case NavigateToMenuMsg, NavigateToProblemListMsg, NavigateToProblemMsg, NavigateToSettingsMsg, NavigateBackMsg:
+		r.autosave()
+	}
+
 	switch m := msg.(type) {
 
 	case tea.KeyMsg:
-		// Hard quit. Deliberately global and handled before anything else, so
-		// it still works if a screen stops responding to everything else.
-		if m.String() == "ctrl+q" {
-			return r, tea.Quit
+		if len(r.losing) > 0 {
+			return r.updateQuitPrompt(m)
 		}
+		// Deliberately global and handled before anything else, so it still
+		// works if a screen stops responding to everything else.
+		if m.String() == "ctrl+q" {
+			return r.requestQuit()
+		}
+
+	case RequestQuitMsg:
+		return r.requestQuit()
+
+	case ResolveRecoveryMsg:
+		if err := r.data.ResolveInterrupted(context.Background(), m.Keep); err != nil {
+			log.Printf("recovery: %v", err)
+			if !m.Keep {
+				return r, r.stack.deliver(Key{ID: recoveryScreenID}, recoveryFailedMsg{Err: err})
+			}
+			// Keeping needs nothing to happen, so failing at it loses nothing.
+		}
+		r.interrupted = nil
+		return r, func() tea.Msg { return NavigateToMenuMsg{} }
 
 	// ── Window resize: every screen on the stack, not just the visible one ────
 
@@ -181,6 +295,11 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// ── Navigation ───────────────────────────────────────────────────────────
 
 	case NavigateToMenuMsg:
+		if len(r.interrupted) > 0 {
+			return r.navigate(Key{ID: recoveryScreenID}, Root, func() tea.Model {
+				return NewRecoveryScreen(r.interrupted, r.width, r.height)
+			})
+		}
 		// Root: the menu is the bottom of the stack, so reaching it from any
 		// depth collapses back to a single frame rather than stacking copies.
 		return r.navigate(Key{ID: menuScreenID}, Root, func() tea.Model {
@@ -224,7 +343,12 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				saved = nil
 			}
 
-			return NewProblemScreen(ProblemArgs{
+			drafts, derr := r.data.Drafts(ctx, id)
+			if derr != nil {
+				log.Printf("could not read drafts for problem %d: %v", id, derr)
+			}
+
+			screen := NewProblemScreen(ProblemArgs{
 				Problem:   problem,
 				Err:       err,
 				Width:     r.width,
@@ -232,15 +356,34 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Language:  language,
 				Supported: r.supported,
 				Saved:     saved,
+				Drafts:    drafts,
 				Writable:  r.data.Writable(),
 				Clipboard: editor.SystemClipboard{},
 			})
+			r.stored[id] = storedWork{drafts: drafts, language: screen.language}
+			return screen
 		})
 
 	case NavigateToSettingsMsg:
 		return r.navigate(Key{ID: settingsScreenID}, Single, func() tea.Model {
 			return NewSettingsScreen(r.width, r.height)
 		})
+
+	case NavigateToThemeMsg:
+		return r.navigate(Key{ID: themeScreenID}, Single, func() tea.Model {
+			return NewThemeScreen(r.width, r.height)
+		})
+
+	case autosaveTickMsg:
+		r.autosave()
+		if len(r.losing) > 0 {
+			// Still asking. If storing has started to work, there is no longer
+			// anything to ask about.
+			if r.losing = r.unstored(); len(r.losing) == 0 {
+				return r, tea.Quit
+			}
+		}
+		return r, autosaveTick()
 
 	case cursorBlinkMsg:
 		cmd := cursorBlink()
@@ -280,8 +423,12 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		err := r.data.SaveSolution(ctx, m.ProblemID, m.Language, m.Code)
 		if err != nil {
 			log.Printf("saving problem %d (%s): %v", m.ProblemID, m.Language, err)
-		} else if merr := r.data.MarkOpened(ctx, m.ProblemID, m.Language); merr != nil {
-			log.Printf("could not record the language for problem %d: %v", m.ProblemID, merr)
+		} else {
+			// The save removed this draft from the database.
+			delete(r.stored[m.ProblemID].drafts.Code, m.Language)
+			if merr := r.data.MarkOpened(ctx, m.ProblemID, m.Language); merr != nil {
+				log.Printf("could not record the language for problem %d: %v", m.ProblemID, merr)
+			}
 		}
 		saved := SolutionSavedMsg{ProblemID: m.ProblemID, Language: m.Language, Code: m.Code, Err: err}
 		return r, func() tea.Msg { return saved }
@@ -290,12 +437,12 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, r.stack.deliver(problemKey(m.ProblemID), m)
 
 	case NavigateBackMsg:
-		cmd, ok := r.stack.pop()
-		if !ok {
-			// Nothing left behind this screen — the app's lifecycle is the
-			// stack's, so an empty stack means we're done.
-			return r, tea.Quit
+		if r.stack.depth() <= 1 {
+			// Nothing behind this screen, so going back means quitting. Checked
+			// before popping: the user may yet decide to stay.
+			return r.requestQuit()
 		}
+		cmd, _ := r.stack.pop()
 		r.reveal()
 		return r, cmd
 	}
@@ -315,7 +462,13 @@ func (r Router) View() string {
 	if !ok || r.width == 0 {
 		return "Loading..."
 	}
-	return design.PaintScreen(layout.Fit(m.View(), r.width, r.height))
+	view := ""
+	if len(r.losing) > 0 {
+		view = r.quitPromptView()
+	} else {
+		view = m.View()
+	}
+	return design.PaintScreen(layout.Fit(view, r.width, r.height))
 }
 
 // navigate pushes a screen and brings it up to date before it is drawn.

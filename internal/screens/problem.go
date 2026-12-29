@@ -2,9 +2,11 @@ package screens
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/aashish1502/clicode/internal/design"
 	"github.com/aashish1502/clicode/internal/editor"
@@ -44,7 +46,15 @@ type ProblemScreen struct {
 	language  string
 	supported []languages.Language
 
-	langEdits          map[string]string
+	// langEdits is the buffer for each language, except that the one on screen
+	// lives in codeEditor. savedCode is what ":w" last wrote for each. Work is
+	// unsaved when the two differ.
+	langEdits   map[string]string
+	savedCode   map[string]string
+	testDrafts  map[int]models.TestCase // restored edits, until the tab exists
+	autosavedAt time.Time
+	autosaveErr error
+
 	width              int
 	height             int
 	tab                tab
@@ -102,6 +112,9 @@ type ProblemArgs struct {
 	// the user to their own work rather than starting over.
 	Saved map[string]string
 
+	// Drafts is work left unsaved last time. It takes precedence over Saved.
+	Drafts models.Drafts
+
 	// Writable is false when the catalog has no database behind it, so ":w"
 	// can say so rather than appearing to work.
 	Writable bool
@@ -114,6 +127,8 @@ func NewProblemScreen(a ProblemArgs) ProblemScreen {
 	s := ProblemScreen{
 		activePane: problemPane,
 		langEdits:  make(map[string]string),
+		savedCode:  make(map[string]string),
+		testDrafts: a.Drafts.Tests,
 		width:      a.Width,
 		height:     a.Height,
 		err:        a.Err,
@@ -123,7 +138,11 @@ func NewProblemScreen(a ProblemArgs) ProblemScreen {
 		clipboard:  a.Clipboard,
 	}
 	for lang, code := range a.Saved {
-		s.langEdits[lang] = code
+		s.savedCode[lang] = editor.NormalizeNewlines(code)
+		s.langEdits[lang] = s.savedCode[lang]
+	}
+	for lang, code := range a.Drafts.Code {
+		s.langEdits[lang] = editor.NormalizeNewlines(code)
 	}
 	s.language = s.initialLanguage(a.Language)
 
@@ -175,7 +194,7 @@ func (s ProblemScreen) paneWidths() (problem, code int) {
 
 func (s ProblemScreen) initViewports() ProblemScreen {
 	s.problemDescription = viewport.New(0, 0)
-	s.tests = newTestsTab(s.problem.TestCases)
+	s.tests = newTestsTab(s.problem.TestCases, s.testDrafts)
 	s.submissions = viewport.New(0, 0)
 	s.codeEditor = editor.New(0, 0).WithClipboard(s.clipboard)
 	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(s.language))
@@ -200,19 +219,54 @@ func (s ProblemScreen) resize() ProblemScreen {
 	return s
 }
 
+// stubForLang is what a language's buffer opens with: work already done in it,
+// or failing that a starting point.
 func (s ProblemScreen) stubForLang(lang string) string {
-	if saved, ok := s.langEdits[lang]; ok {
+	if edited, ok := s.langEdits[lang]; ok {
+		return edited
+	}
+	return s.savedOrStub(lang)
+}
+
+// savedOrStub is a language's text with no unsaved changes in it.
+func (s ProblemScreen) savedOrStub(lang string) string {
+	if saved, ok := s.savedCode[lang]; ok {
 		return saved
 	}
 	if s.problem == nil {
 		return ""
 	}
 	if stub, ok := s.problem.GetCodeStub(lang); ok {
-		return stub
+		return editor.NormalizeNewlines(stub)
 	}
 	// No starter code for this language — open a comment in that language
 	// rather than a "//" that would be a syntax error in half of them.
 	return languages.Get(lang).FallbackStub()
+}
+
+// drafts collects everything the user would lose if the app stopped now.
+func (s ProblemScreen) drafts() models.Drafts {
+	d := models.Drafts{Code: map[string]string{}, Tests: s.testDrafts}
+	for lang, code := range s.langEdits {
+		if code != s.savedOrStub(lang) {
+			d.Code[lang] = code
+		}
+	}
+	if s.ready {
+		delete(d.Code, s.language)
+		if s.unsaved() {
+			d.Code[s.language] = s.codeEditor.Value()
+		}
+		d.Tests = s.tests.withFields()
+	}
+	return d
+}
+
+func (s ProblemScreen) hasDrafts() bool { return !s.drafts().Equal(models.Drafts{}) }
+
+// unsaved reports whether the buffer on screen has changes ":w" has not written.
+func (s ProblemScreen) unsaved() bool {
+	return s.ready && s.codeEditor.Value() != s.savedOrStub(s.language)
 }
 
 // languageSet is what the editor can cycle through: every language the judge
@@ -275,6 +329,14 @@ func (s ProblemScreen) runCmd(cmd string) (ProblemScreen, tea.Cmd) {
 	switch cmd {
 	case "q", "q!":
 		return s, func() tea.Msg { return NavigateToMenuMsg{} }
+	case "e!":
+		s.langEdits[s.language] = s.savedOrStub(s.language)
+		s.codeEditor = s.codeEditor.SetValue(s.langEdits[s.language])
+		s.status = "back to starter code"
+		if _, ok := s.savedCode[s.language]; ok {
+			s.status = "back to last save"
+		}
+		return s, nil
 	case "w", "wq", "x":
 		saved, save := s.save()
 		if cmd == "w" {
@@ -330,17 +392,22 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return s, nil
 
+	case autosavedMsg:
+		s.autosavedAt, s.autosaveErr = msg.At, msg.Err
+		return s, nil
+
 	case cursorBlinkMsg:
-		s.codeEditor = s.codeEditor.Blink(s.activePane == editorPane && !s.picker.open && !s.cmdMode)
+		s.codeEditor = s.codeEditor.Blink(!s.picker.open && !s.cmdMode)
 		return s, nil
 
 	case SolutionSavedMsg:
 		leave := s.leaveAfterSave
 		s.leaveAfterSave = false
 		if msg.Err != nil {
-			s.status = "write failed: " + msg.Err.Error()
+			s.status = "write failed: " + rootCause(msg.Err)
 			return s, nil
 		}
+		s.savedCode[msg.Language] = msg.Code
 		s.status = fmt.Sprintf("written (%s)", msg.Language)
 		if leave {
 			return s, func() tea.Msg { return NavigateBackMsg{} }
@@ -402,6 +469,31 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, cmd
 		}
 
+		// ── Editor pane selected, but not entered ─────────────────────────────
+		// Nothing here moves a cursor or types, so switching over by accident
+		// costs one key to undo.
+		if s.activePane == editorPane && !s.codeEditor.Focused() {
+			switch msg.String() {
+			case "enter":
+				s.codeEditor = s.codeEditor.SetFocused(true)
+			case "h", "left", "ctrl+w", "esc":
+				s.activePane = problemPane
+			case "t":
+				s.activePane = problemPane
+				s.tab = testsTabID
+			case ":":
+				s.cmdMode = true
+				s.cmdBuf = ""
+			case "ctrl+l":
+				return s.openLanguagePicker(), nil
+			case "m":
+				return s, func() tea.Msg { return NavigateToMenuMsg{} }
+			case "q", "ctrl+c":
+				return s, func() tea.Msg { return NavigateBackMsg{} }
+			}
+			return s, nil
+		}
+
 		// ── Editor pane — NORMAL mode ─────────────────────────────────────────
 		if s.activePane == editorPane {
 			switch msg.String() {
@@ -414,12 +506,10 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "m":
 				return s, func() tea.Msg { return NavigateToMenuMsg{} }
 			case "t":
-				s.activePane = problemPane
 				s.tab = testsTabID
-				return s, nil
+				return s.leaveEditor(), nil
 			case "ctrl+w":
-				s.activePane = problemPane
-				return s, nil
+				return s.leaveEditor(), nil
 			case "ctrl+l":
 				return s.openLanguagePicker(), nil
 			default:
@@ -491,6 +581,13 @@ func (s ProblemScreen) updateTab(msg tea.KeyMsg) (ProblemScreen, tea.Cmd) {
 	return s, cmd
 }
 
+// leaveEditor returns to the left pane. Coming back takes enter again.
+func (s ProblemScreen) leaveEditor() ProblemScreen {
+	s.activePane = problemPane
+	s.codeEditor = s.codeEditor.SetFocused(false)
+	return s
+}
+
 func scroll(v viewport.Model, msg tea.KeyMsg) viewport.Model {
 	switch msg.String() {
 	case "j", "down":
@@ -538,6 +635,9 @@ func (s ProblemScreen) header() string {
 	if _, ok := s.problem.GetCodeStub(s.language); !ok {
 		lang += design.Help.Render(" · no starter code")
 	}
+	if s.unsaved() {
+		lang += design.ListCursor.Render(" ● UNSAVED")
+	}
 	return layout.Bar(left, lang+" ", s.width)
 }
 
@@ -577,15 +677,54 @@ func (s ProblemScreen) body() string {
 	}
 }
 
-// footer shows the command being typed, else the last command's result, else
-// the keys that do something right now.
+// autosavedFor is how long the "autosaved" note stays up. The cursor blink
+// redraws the screen often enough to take it down on time.
+const autosavedFor = 3 * time.Second
+
 func (s ProblemScreen) footer() string {
+	note := s.autosaveNote()
+	w := s.width
+	if note != "" {
+		w -= lipgloss.Width(note) + 1
+	}
+	return layout.Bar(s.footerLeft(w), note, s.width)
+}
+
+// autosaveNote is the right-hand end of the footer. A failure stays up until an
+// autosave works, because the user is relying on it.
+func (s ProblemScreen) autosaveNote() string {
+	switch {
+	case !s.writable && s.hasDrafts():
+		return design.BarBad.Render(" AUTOSAVE OFF ")
+	case s.autosaveErr != nil:
+		return design.BarBad.Render(" AUTOSAVE FAILED ")
+	case !s.autosavedAt.IsZero() && time.Since(s.autosavedAt) < autosavedFor:
+		return design.BarGood.Render(" AUTOSAVED " + s.autosavedAt.Format("15:04:05") + " ")
+	}
+	return ""
+}
+
+// rootCause is the innermost error. The wrapping around it says which problem
+// and language failed, which is for the log; the user is looking at them.
+func rootCause(err error) string {
+	for {
+		inner := errors.Unwrap(err)
+		if inner == nil {
+			return err.Error()
+		}
+		err = inner
+	}
+}
+
+// footerLeft shows the command being typed, else the last command's result, else
+// the keys that do something right now.
+func (s ProblemScreen) footerLeft(width int) string {
 	if s.cmdMode {
 		return " " + design.BarKey.Render(":") + s.cmdBuf + "█"
 	}
 
 	mode := " "
-	if s.activePane == editorPane {
+	if s.codeEditor.Focused() {
 		mode += s.codeEditor.ModeString() + "   "
 	}
 	if s.status != "" {
@@ -597,15 +736,17 @@ func (s ProblemScreen) footer() string {
 	case s.tests.editing:
 		hints = []string{"esc done", "tab other field"}
 	case s.activePane == problemPane && s.tab == testsTabID:
-		hints = []string{"j/k select", "i edit", "l editor", "esc problem", "tab next tab", "q back", "m menu"}
+		hints = []string{"j/k select", "i edit", "r reset", "l editor", "esc problem", "tab next tab", "q back", "m menu"}
 	case s.activePane == problemPane:
 		hints = []string{"j/k scroll", "l editor", "q back", "t tests", "tab next tab", "^L language", "m menu"}
+	case !s.codeEditor.Focused():
+		hints = []string{"enter edit", "h problem", ":w save", "t tests", "^L language", "q back", "m menu"}
 	case s.codeEditor.Mode == editor.Insert:
 		hints = []string{"esc normal mode"}
 	default:
 		hints = []string{"i insert", ":w save", "^W problem", "t tests", "^L language", "m menu"}
 	}
-	return mode + layout.Hints(hints, s.width-lipgloss.Width(mode))
+	return mode + layout.Hints(hints, width-lipgloss.Width(mode))
 }
 
 func (s ProblemScreen) renderError() string {

@@ -1,168 +1,180 @@
 # CLICode
 
-A Vim-keybinding TUI (Terminal User Interface) for solving competitive programming problems from LeetCode and Codeforces — directly in your terminal.
+A retro terminal app for solving competitive programming problems with Vim keys: read the problem, write the code and edit the test cases without leaving the terminal.
 
-## Overview
+```
+ CLICODE › Two Sum   Easy                                        Python ● UNSAVED
+┌─[ PROBLEM ]─ TESTS ─ SUBMISSIONS ────┐╔═ EDITOR ═════════════════════════════╗
+│ Given an array of integers nums and  │║  1 class Solution:                   ║
+│ an integer target, return indices of │║  2     def twoSum(self, nums: List[i…║
+│ the two numbers such that they add   │║  3         seen = {}                 ║
+│ up to target.                        │║ ~                                    ║
+└───────────────────────────────── 0% ─┘╚═══════════════════════════════ 3:18 ═╝
+  INSERT    esc NORMAL MODE                                  AUTOSAVED 14:03:22
+```
 
-CLICode brings the competitive programming experience into your terminal with a clean, distraction-free interface. No more context-switching between browser and editor — browse problems, read descriptions, write code, inspect test cases, and track submissions all in one place.
+CLICode works entirely offline for now, with a small set of built-in problems. It does not run code or submit it yet; see [Planned](#planned).
 
 ## Features
 
-### What's Working Now
-
-- **Splash screen** — ASCII art title card with auto-advance (swap `data/art/current.txt` to customise without recompiling)
-- **Main menu** — Continue / Problem List / Settings / Quit with Vim-style cursor navigation
-- **Problem list** — scrollable list with difficulty colouring, solved indicators, and last-worked-on marker
-- **Problem screen** — split-pane layout: problem description (left) + code editor (right)
-  - Vim-style pane switching (`h`/`l`, `ctrl+w`)
-  - Scrollable problem description
-  - Multi-language code stubs (Python, C++, Go)
-  - Insert mode editing (`i` to enter, `Esc` to exit, `Tab` for indentation)
-- **Test case screen** — card-based layout with per-TC cursor and edit mode
-  - `j`/`k` to navigate between test cases
-  - `i`/`Enter` to edit a test case's input or expected output
-  - `Tab` to switch between Input and Expected fields, `Esc` to save
-  - Submission history pane (right side) with colour-coded status icons
-- **Session persistence** — last opened problem is remembered across restarts (`~/.clicode/session.json`)
-- **Config file** — default language and auth token stored in `~/.clicode/config.json`
-
-### Planned
-
-#### Phase 2 — API Integration
-- [ ] LeetCode API integration
-- [ ] Codeforces API integration
-- [ ] Problem fetching and caching
-- [ ] Real authentication flow
-
-#### Phase 3 — Advanced Features
-- [ ] Code execution and local test running
-- [ ] Submission to platforms
-- [ ] Solution tracking and history
+- **Problem, tests and code together.** The description, test cases and submissions are tabs beside the editor. Under 80 columns, one pane shows at a time.
+- **Vim-style editor** with line numbers, system clipboard support and sideways scrolling for long lines.
+- **Any supported language**, whether or not the problem has starter code for it. Each language keeps its own code.
+- **Searchable problem list** by number, title, difficulty, platform or tag.
+- **Autosave every 10 seconds.** Unsaved code and test case edits come back when you reopen the problem.
+- **Crash recovery.** After an unexpected exit, CLICode asks whether to recover or discard unsaved work.
+- **Three themes:** Amber CRT, Green phosphor and DOS blue.
 
 ## Installation
 
-### Prerequisites
-
-- Go 1.21 or higher
-- Terminal with true color support
-
-### Build from Source
+You need Go 1.25 or newer, and a terminal with true colour for the themes to look right.
 
 ```bash
-git clone https://github.com/aashish1502/clicode.git
-cd clicode
-go mod tidy
-go build -o clicode
+git clone https://github.com/aashish1502/CLICode.git
+cd CLICode
+go build -o clicode .
 ./clicode
 ```
 
-### Quick Run (Development)
+During development, use `go run .` and `go test ./...`.
 
-```bash
-go run .
-```
+## Keys
 
-## Keybindings
+The bar along the bottom always shows the main keys for where you are.
 
-### Global
+**`ctrl+q` quits from anywhere.** `ctrl+c` goes back one screen, or leaves insert mode.
+
+### Menu and settings
+
 | Key | Action |
 |-----|--------|
-| `ctrl+c` | Quit |
-
-### Menu
-| Key | Action |
-|-----|--------|
-| `j` / `k` | Navigate options |
+| `j` / `k` | Move. In Settings › Theme, this changes the theme straight away |
 | `Enter` | Select |
+| `Esc` | Back. From the menu, quits |
 
-### Problem Screen
+### Problem list
+
 | Key | Action |
 |-----|--------|
-| `h` / `l` | Switch panes |
-| `ctrl+w` | Toggle active pane |
-| `j` / `k` | Scroll description / move cursor in editor |
-| `i` | Enter insert mode (editor pane) |
-| `Esc` | Exit insert mode |
-| `Tab` | Insert 4 spaces |
-| `t` | Open test cases screen |
-| `m` | Return to menu |
-| `q` | Quit |
+| `j` / `k` | Move |
+| `ctrl+d` / `ctrl+u` | Move half a page |
+| `g` / `G` | First / last problem |
+| `/` | Search. `Enter` keeps the results, `Esc` clears them |
+| `Enter` | Open |
+| `q` | Back |
 
-### Test Case Screen
+### Problem, Tests and Submissions tabs
+
 | Key | Action |
 |-----|--------|
-| `j` / `k` | Navigate test cases (cards pane) or scroll (submissions pane) |
-| `i` / `Enter` | Edit selected test case |
-| `Tab` | Switch between Input and Expected fields |
-| `Esc` | Save edits and return to card view |
-| `h` / `l` | Switch between cards and submissions panes |
-| `ctrl+w` | Toggle active pane |
-| `q` / `Esc` | Back to problem screen |
+| `Tab` / `Shift+Tab` | Next / previous tab |
+| `t` | Switch between Problem and Tests |
+| `j` / `k` | Scroll, or select a test case |
+| `ctrl+d` / `ctrl+u` | Scroll half a page |
+| `i` / `Enter` | Edit the selected test case |
+| `r` | Reset the selected test case |
+| `Esc` | Back to the Problem tab |
+| `l` / `ctrl+w` | Select the editor. Then `Enter` starts editing, and `h` or `ctrl+w` goes back |
+| `ctrl+l` | Choose a language |
+| `m` | Menu |
+| `q` | Back |
 
-## Configuration
+While editing a test case, `Tab` switches between Input and Expected, and `Esc` finishes.
 
-CLICode stores user data in `~/.clicode/`:
+### Editor
+
+| Key | Action |
+|-----|--------|
+| `i` `a` `A` `o` `O` | Enter insert mode |
+| `Esc` | Back to normal mode |
+| `h` `j` `k` `l`, `w` `b`, `0` `$`, `gg` `G` | Move |
+| `ctrl+d` / `ctrl+u` | Move half a page |
+| `x` / `dd` / `yy` | Delete a character / cut a line / copy a line |
+| `p` / `P` | Paste after / before |
+| `t` | Go to the Tests tab |
+| `ctrl+w` | Go to the left pane |
+| `ctrl+l` | Choose a language |
+| `m` | Menu |
+
+`dd`, `yy`, `p` and `P` use the system clipboard when there is one. Your terminal's own paste works in both modes.
+
+| Command | Action |
+|---------|--------|
+| `:w` | Save |
+| `:wq` / `:x` | Save, and go back if it worked |
+| `:e!` | Discard changes since the last save |
+| `:q` | Menu. Unsaved code is kept as a draft |
+
+## Saving and drafts
+
+`:w` saves your solution. Autosave stores a separate draft and never changes what you last saved, so `● UNSAVED` means the editor differs from your last `:w`.
+
+Drafts are also stored when you leave a problem or quit. If they cannot be stored, CLICode warns you before quitting. A crash can lose up to the last 10 seconds of typing.
+
+## Files
+
+Everything is kept in `~/.clicode/`:
 
 | File | Contents |
 |------|----------|
-| `session.json` | Last opened problem ID |
-| `config.json` | Default language, auth token |
+| `clicode.db` | SQLite database: problems, solutions, drafts and progress |
+| `config.json` | Settings |
+| `art/current.txt` | Optional. Your own art for the splash screen |
 
-Example `config.json`:
+If the database cannot be opened, CLICode still runs from its built-in problems, but nothing is saved.
+
+Errors are logged to `clicode.log` in the directory you start CLICode from.
+
+### config.json
+
 ```json
 {
   "defaultLanguage": "python",
-  "authToken": ""
+  "theme": "amber",
+  "languages": ["python", "cpp", "java", "go"]
 }
 ```
 
-To change the splash screen art, replace `data/art/current.txt` with any ASCII art file — no recompile needed.
+- `theme` is `amber`, `green` or `dos`. You can also change it in Settings › Theme.
+- `languages` is what the language picker offers. Leave it out for the four above.
+- `authToken` also appears in this file. It is not used yet.
 
-## Project Structure
+## Project structure
 
 ```
-clicode/
-├── main.go
-├── data/
-│   ├── art/
-│   │   └── current.txt          # Splash screen ASCII art
-│   └── problems/
-│       ├── problems_list.json   # Problem index
-│       └── *.json               # Individual problem files
-└── internal/
-    ├── config/
-    │   └── config.go            # Config load/save (~/.clicode/config.json)
-    ├── design/
-    │   └── theme.go             # Centralised Lipgloss styles
-    ├── loader/
-    │   └── loader.go            # Problem JSON loading
-    ├── models/
-    │   ├── problems.go          # Problem / TestCase / Submission structs
-    │   └── ProblemListItem.go   # Problem list entry struct
-    ├── screens/
-    │   ├── router.go            # Top-level screen router
-    │   ├── messages.go          # Navigation message types
-    │   ├── title.go             # Splash screen
-    │   ├── menu.go              # Main menu
-    │   ├── problem_list.go      # Problem browser
-    │   ├── problem.go           # Problem + code editor
-    │   ├── testcase.go          # Test cases + submissions
-    │   └── settings.go          # Settings (placeholder)
-    └── session/
-        └── session.go           # Session load/save (~/.clicode/session.json)
+main.go
+data/                  Built-in problems and splash art, embedded in the binary
+internal/
+├── catalog/           The only data source the screens see: database, or built-in problems
+├── config/            config.json
+├── design/            Themes, and every colour in the app
+├── editor/            The Vim-style editor
+├── languages/         Supported languages
+├── layout/            The frame every screen is drawn in
+├── loader/            Reads the built-in problems
+├── models/            Shared data types
+├── screens/           Every screen, and the router that moves between them
+└── store/             SQLite database and its migrations
 ```
 
-## Tech Stack
+Two rules keep this manageable:
 
-- **Language**: Go
-- **TUI Framework**: [Bubble Tea](https://github.com/charmbracelet/bubbletea)
-- **Styling**: [Lipgloss](https://github.com/charmbracelet/lipgloss)
-- **Components**: [Bubbles](https://github.com/charmbracelet/bubbles) (viewport, textarea)
+- **Screens do not touch the database.** They send a message, and the router does the work.
+- **Migrations are append-only.** Never edit a file in `internal/store/migrations` that has been released; add the next number instead.
 
-## Acknowledgments
+## Planned
 
-- Inspired by terminal-first tools like `lazygit` and `k9s`
-- Built to scratch the itch of doing LeetCode without leaving the terminal
+- [ ] API client. A separate service will talk to LeetCode and Codeforces; CLICode will only talk to that service
+- [ ] Login, with submitted code synced between machines
+- [ ] Running code against the test cases
+- [ ] Submitting solutions
 
+## Built with
 
-this is a random string to test something
+[Bubble Tea](https://github.com/charmbracelet/bubbletea), [Bubbles](https://github.com/charmbracelet/bubbles) and [Lip Gloss](https://github.com/charmbracelet/lipgloss) for the interface, and [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) for storage, which needs no C compiler.
+
+Inspired by terminal-first tools like `lazygit` and `k9s`.
+
+## License
+
+[MIT](LICENSE)

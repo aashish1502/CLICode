@@ -42,9 +42,10 @@ func TestProblemScreenAlwaysFitsTheTerminal(t *testing.T) {
 	states := map[string][]tea.KeyMsg{
 		"description": nil,
 		"scrolled":    {key("j"), key("j")},
-		"editor":      {key("l")},
-		"insert":      {key("l"), key("i")},
-		"big paste":   {key("l"), key("i"), long},
+		"selected":    {key("l")},
+		"editor":      {key("l"), key("enter")},
+		"insert":      {key("l"), key("enter"), key("i")},
+		"big paste":   {key("l"), key("enter"), key("i"), long},
 		"command":     {key("l"), key(":"), key("w")},
 		"long status": {key("l"), key(":"), key(strings.Repeat("z", 300)), key("enter")},
 		"picker":      {key("ctrl+l")},
@@ -123,7 +124,7 @@ func TestNarrowTerminalShowsOnePaneAtATime(t *testing.T) {
 // h used to jump to the description, so the cursor could not move left.
 func TestHMovesTheCursorLeft(t *testing.T) {
 	s := NewProblemScreen(ProblemArgs{Problem: realProblem(t), Width: 80, Height: 24})
-	for _, k := range []string{"l", "l", "l", "h"} {
+	for _, k := range []string{"l", "enter", "l", "l", "h"} {
 		s = press(t, s, k)
 	}
 	if s.activePane != editorPane {
@@ -131,5 +132,33 @@ func TestHMovesTheCursorLeft(t *testing.T) {
 	}
 	if _, col := s.codeEditor.Cursor(); col != 2 {
 		t.Errorf("cursor at column %d, want 2", col)
+	}
+}
+
+// Switching panes only selects the editor. Until enter, no key reaches the code
+// and one key goes back.
+func TestTheEditorIsEnteredWithEnter(t *testing.T) {
+	selected := press(t, NewProblemScreen(ProblemArgs{Problem: realProblem(t), Width: 80, Height: 24}), "l")
+	code := selected.codeEditor.Value()
+
+	for _, k := range []string{"i", "x", "j", "l", "dd", "p"} {
+		s := press(t, selected, k)
+		line, col := s.codeEditor.Cursor()
+		if s.codeEditor.Focused() || s.codeEditor.Value() != code || line != 1 || col != 1 {
+			t.Errorf("%q reached the editor before enter", k)
+		}
+	}
+	for _, k := range []string{"h", "ctrl+w", "esc"} {
+		if s := press(t, selected, k); s.activePane != problemPane {
+			t.Errorf("%q did not go back to the problem", k)
+		}
+	}
+
+	s := press(t, selected, "enter")
+	if s = press(t, press(t, s, "l"), "h"); !s.codeEditor.Focused() {
+		t.Error("h left the editor after it had been entered")
+	}
+	if s = press(t, press(t, s, "ctrl+w"), "l"); s.codeEditor.Focused() {
+		t.Error("coming back should only select the editor")
 	}
 }

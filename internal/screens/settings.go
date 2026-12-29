@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/aashish1502/clicode/internal/design"
@@ -8,25 +9,26 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// SettingsScreen picks the theme. Moving the cursor applies and saves it at
-// once, so the screen itself is the preview.
-type SettingsScreen struct {
-	themes []design.Theme
-	cursor int
-	err    error // why the last choice could not be saved
+// settingsSection is one row of Settings. Each opens a screen of its own.
+type settingsSection struct {
+	name  string
+	value func() string // the current choice, shown beside the name
+	open  tea.Msg
+}
 
+var settingsSections = []settingsSection{
+	{"THEME", func() string { return design.Current().Name }, NavigateToThemeMsg{}},
+}
+
+// SettingsScreen lists the sections.
+type SettingsScreen struct {
+	cursor int
 	width  int
 	height int
 }
 
 func NewSettingsScreen(width, height int) SettingsScreen {
-	s := SettingsScreen{themes: design.Themes(), width: width, height: height}
-	for i, t := range s.themes {
-		if t.ID == design.Current().ID {
-			s.cursor = i
-		}
-	}
-	return s
+	return SettingsScreen{width: width, height: height}
 }
 
 func (s SettingsScreen) Init() tea.Cmd { return nil }
@@ -37,29 +39,20 @@ func (s SettingsScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.width = msg.Width
 		s.height = msg.Height
 
-	case ThemeSavedMsg:
-		s.err = msg.Err
-
 	case tea.KeyMsg:
 		switch msg.String() {
-		case "ctrl+c", "q", "esc", "enter":
+		case "ctrl+c", "q", "esc":
 			return s, func() tea.Msg { return NavigateBackMsg{} }
 		case "j", "down":
-			return s.choose(s.cursor + 1)
+			s.cursor = min(s.cursor+1, len(settingsSections)-1)
 		case "k", "up":
-			return s.choose(s.cursor - 1)
+			s.cursor = max(s.cursor-1, 0)
+		case "enter", "l", "right":
+			open := settingsSections[s.cursor].open
+			return s, func() tea.Msg { return open }
 		}
 	}
 	return s, nil
-}
-
-func (s SettingsScreen) choose(i int) (tea.Model, tea.Cmd) {
-	if i < 0 || i >= len(s.themes) {
-		return s, nil
-	}
-	s.cursor = i
-	id := s.themes[i].ID
-	return s, func() tea.Msg { return SetThemeMsg{ID: id} }
 }
 
 func (s SettingsScreen) View() string {
@@ -67,27 +60,22 @@ func (s SettingsScreen) View() string {
 		return "Loading..."
 	}
 
-	const width = 44
-	rows := []string{"", heading("THEME"), ""}
-	for i, t := range s.themes {
+	rows := []string{""}
+	for i, section := range settingsSections {
+		name := fmt.Sprintf("%-14s", section.name)
 		if i == s.cursor {
-			rows = append(rows, design.ListCursor.Render("  ▶ "+t.Name))
+			name = design.ListCursor.Render("  ▶ " + name)
 		} else {
-			rows = append(rows, "    "+t.Name)
+			name = "    " + name
 		}
+		rows = append(rows, name+design.Help.Render(section.value()+" ›"))
 	}
-	rows = append(rows, "",
-		"  "+design.DifficultyEasy.Render("Easy")+"  "+design.DifficultyMedium.Render("Medium")+"  "+
-			design.DifficultyHard.Render("Hard")+"  "+design.Help.Render("secondary text"), "")
-	if s.err != nil {
-		note := wrap(design.Error.Render("Not saved: "+s.err.Error()), min(width, s.width)-2, 2)
-		rows = append(rows, strings.Split(note, "\n")...)
-	}
+	rows = append(rows, "")
 
 	h := layout.BodyHeight(s.height)
 	return layout.Screen(
 		" "+design.Help.Render("CLICODE ›")+" "+design.Title.Render("SETTINGS"),
-		layout.Dialog(layout.Pane{Title: "SETTINGS", Body: strings.Join(rows, "\n"), Active: true}, width, len(rows)+2, s.width, h),
-		" "+layout.Hints([]string{"j/k change theme", "esc back"}, s.width-1),
+		layout.Dialog(layout.Pane{Title: "SETTINGS", Body: strings.Join(rows, "\n"), Active: true}, 44, len(rows)+2, s.width, h),
+		" "+layout.Hints([]string{"j/k move", "enter open", "esc back"}, s.width-1),
 		s.width, s.height)
 }

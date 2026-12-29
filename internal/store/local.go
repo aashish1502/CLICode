@@ -29,20 +29,26 @@ func (d *DB) Solution(ctx context.Context, problemID int, language string) (stri
 
 // SaveSolution persists an editor buffer. This is what makes :w real.
 //
-// The whole write is one statement, so it either lands or it does not. There
-// is no window where the file on disk holds half a solution -- which is the
-// failure mode a rewrite-the-JSON-file approach could not avoid.
+// The language's draft is deleted in the same transaction. Otherwise a draft
+// older than this save could be restored over it.
 func (d *DB) SaveSolution(ctx context.Context, problemID int, language, code string) error {
 	if language == "" {
 		return errors.New("store: cannot save a solution with no language")
 	}
-	_, err := d.db.ExecContext(ctx, `
-		INSERT INTO solutions (problem_id, language, code, updated_at)
-		VALUES (?, ?, ?, ?)
-		ON CONFLICT(problem_id, language) DO UPDATE SET
-			code       = excluded.code,
-			updated_at = excluded.updated_at`,
-		problemID, language, code, time.Now().Unix())
+	err := d.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO solutions (problem_id, language, code, updated_at)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(problem_id, language) DO UPDATE SET
+				code       = excluded.code,
+				updated_at = excluded.updated_at`,
+			problemID, language, code, time.Now().Unix()); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx,
+			"DELETE FROM drafts WHERE problem_id = ? AND language = ?", problemID, language)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("saving solution for problem %d (%s): %w", problemID, language, err)
 	}

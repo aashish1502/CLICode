@@ -89,7 +89,7 @@ func (s MenuScreen) activate() tea.Cmd {
 		return func() tea.Msg { return NavigateToSettingsMsg{} }
 
 	case menuQuit:
-		return tea.Quit
+		return func() tea.Msg { return RequestQuitMsg{} }
 	}
 	return nil
 }

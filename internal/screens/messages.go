@@ -1,5 +1,7 @@
 package screens
 
+import "time"
+
 // NavigateToProblemMsg tells the router to load and display a specific problem.
 type NavigateToProblemMsg struct{ ProblemID int }
 
@@ -14,6 +16,9 @@ type NavigateToMenuMsg struct{}
 
 // NavigateToSettingsMsg shows the settings screen.
 type NavigateToSettingsMsg struct{}
+
+// NavigateToThemeMsg shows the theme section of settings.
+type NavigateToThemeMsg struct{}
 
 // SaveSolutionMsg asks the router to persist an editor buffer. Screens do no
 // I/O of their own -- ":w" emits this and the router does the writing, the same
@@ -43,3 +48,22 @@ type ThemeSavedMsg struct{ Err error }
 // cursorBlinkMsg arrives about twice a second for the visible screen to blink
 // its cursor on.
 type cursorBlinkMsg struct{}
+
+// autosaveTickMsg arrives every autosaveInterval.
+type autosaveTickMsg struct{}
+
+// autosavedMsg tells every problem screen how the last autosave went.
+type autosavedMsg struct {
+	At  time.Time
+	Err error
+}
+
+// RequestQuitMsg asks to quit. Only the router may answer with tea.Quit, because
+// only it knows whether any work would be lost.
+type RequestQuitMsg struct{}
+
+// ResolveRecoveryMsg is the answer to the recovery screen.
+type ResolveRecoveryMsg struct{ Keep bool }
+
+// recoveryFailedMsg says the work could not be discarded.
+type recoveryFailedMsg struct{ Err error }

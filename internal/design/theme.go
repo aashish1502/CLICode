@@ -92,6 +92,8 @@ var (
 	BarKey    lipgloss.Style
 	BarNormal lipgloss.Style // NORMAL mode label
 	BarInsert lipgloss.Style // INSERT mode label
+	BarGood   lipgloss.Style
+	BarBad    lipgloss.Style
 
 	CursorNormal      lipgloss.Style
 	CursorInsert      lipgloss.Style
@@ -148,6 +150,8 @@ func Use(id string) {
 	BarKey = fg(t.BarKey).Background(t.BarBackground).Bold(true)
 	BarNormal = block(t.Text).Bold(true)
 	BarInsert = block(t.Good).Bold(true)
+	BarGood = block(t.Good)
+	BarBad = block(t.Bad).Bold(true)
 
 	CursorNormal = block(t.Text)
 	CursorInsert = block(t.Good)

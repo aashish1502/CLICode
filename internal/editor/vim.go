@@ -36,6 +36,7 @@ type VimEditor struct {
 	yank    string // line yank buffer
 	pending string // buffered first key of a two-key sequence (dd, yy, gg)
 
+	focused      bool // keys are going to the editor, so it shows a cursor
 	cursorHidden bool // in the dark half of a blink
 	justTyped    bool // skip the next blink, so the cursor is solid while typing
 
@@ -68,7 +69,7 @@ func (e VimEditor) SetSize(width, height int) VimEditor {
 
 // SetValue replaces the buffer contents and resets the cursor.
 func (e VimEditor) SetValue(content string) VimEditor {
-	e.lines = strings.Split(normalizeNewlines(content), "\n")
+	e.lines = strings.Split(NormalizeNewlines(content), "\n")
 	if len(e.lines) == 0 {
 		e.lines = []string{""}
 	}
@@ -155,9 +156,9 @@ func leadingSpaces(line string) string {
 	return b.String()
 }
 
-// normalizeNewlines turns CRLF and bare CR into LF. Many terminals send CR for
+// NormalizeNewlines turns CRLF and bare CR into LF. Many terminals send CR for
 // the line breaks in pasted text.
-func normalizeNewlines(text string) string {
+func NormalizeNewlines(text string) string {
 	return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 }
 
@@ -165,7 +166,7 @@ func normalizeNewlines(text string) string {
 // spaces, matching the Tab key. Other control characters are dropped: drawn to
 // the terminal, they would move the cursor or change colours.
 func sanitize(text string) string {
-	text = strings.ReplaceAll(normalizeNewlines(text), "\t", "    ")
+	text = strings.ReplaceAll(NormalizeNewlines(text), "\t", "    ")
 	return strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) {
 			return -1
@@ -571,8 +572,18 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 
 // ── View ──────────────────────────────────────────────────────────────────────
 
-// Blink moves the cursor to the other half of its blink. An editor that is not
-// active has a solid cursor.
+// SetFocused says whether keys are going to the editor. Without them it shows no
+// cursor, so it is plain that typing would not land here.
+func (e VimEditor) SetFocused(focused bool) VimEditor {
+	e.focused = focused
+	e.cursorHidden, e.justTyped = false, focused
+	return e
+}
+
+func (e VimEditor) Focused() bool { return e.focused }
+
+// Blink moves the cursor to the other half of its blink, or keeps it solid
+// while active is false.
 func (e VimEditor) Blink(active bool) VimEditor {
 	e.cursorHidden = active && !e.justTyped && !e.cursorHidden
 	e.justTyped = false
@@ -655,7 +666,7 @@ func (e VimEditor) renderLine(row int) string {
 	if e.Mode == Insert {
 		cursor = design.CursorInsert
 	}
-	if e.cursorHidden {
+	if !e.focused || e.cursorHidden {
 		cursor = lipgloss.NewStyle()
 	}
 	runes := []rune(e.lines[row])

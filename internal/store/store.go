@@ -4,7 +4,7 @@
 // The two are kept apart on purpose. Content tables (problems, examples,
 // test_cases, code_stubs) are owned by whoever supplies the catalog -- the
 // embedded seed today, an API later -- and a refresh replaces them wholesale.
-// Local tables (solutions, progress, submissions) are owned by the user and no
+// Local tables (solutions, drafts, progress, submissions) are owned by the user and no
 // refresh path touches them. See migrations/0001_init.sql.
 package store
 
@@ -39,6 +39,15 @@ type Store interface {
 	LastLanguage(ctx context.Context, problemID int) (string, error)
 	MarkOpened(ctx context.Context, problemID int, language string) error
 	LastOpened(ctx context.Context) (int, error)
+
+	// Unsaved work.
+	StartRun(ctx context.Context, pid int) (int64, error)
+	EndRun(ctx context.Context, runID int64) error
+	Runs(ctx context.Context) ([]Run, error)
+	RunDrafts(ctx context.Context, runID int64) ([]models.DraftInfo, error)
+	DiscardRun(ctx context.Context, runID int64) error
+	Drafts(ctx context.Context, problemID int) (models.Drafts, error)
+	SaveDrafts(ctx context.Context, runID int64, problemID int, drafts models.Drafts) error
 
 	Close() error
 }

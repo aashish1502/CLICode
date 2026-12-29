@@ -151,6 +151,29 @@ func (s *stack) deliver(k Key, msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// deliverAll sends a message to every screen that exists, cached ones included.
+// Commands are dropped: it is for telling screens something, not asking.
+func (s *stack) deliverAll(msg tea.Msg) {
+	for _, frames := range [][]frame{s.frames, s.cache} {
+		for i := range frames {
+			frames[i].model, _ = frames[i].model.Update(msg)
+		}
+	}
+}
+
+// problems returns every problem screen that exists, cached ones included.
+func (s *stack) problems() []ProblemScreen {
+	var out []ProblemScreen
+	for _, frames := range [][]frame{s.frames, s.cache} {
+		for _, f := range frames {
+			if p, ok := f.model.(ProblemScreen); ok && p.problem != nil {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
 func (s *stack) indexOf(k Key) int {
 	for i, f := range s.frames {
 		if f.key == k {
@@ -173,6 +196,8 @@ func (s *stack) truncate(n int) {
 }
 
 // recache moves a frame to the front of the LRU, evicting the oldest past the cap.
+// A screen with unsaved work is never evicted: its drafts are normally in the
+// database by now, but if storing them failed this is the only copy.
 func (s *stack) recache(f frame) {
 	for i, c := range s.cache {
 		if c.key == f.key {
@@ -181,8 +206,11 @@ func (s *stack) recache(f frame) {
 		}
 	}
 	s.cache = append([]frame{f}, s.cache...)
-	if len(s.cache) > cacheSize {
-		s.cache = s.cache[:cacheSize]
+	for i := len(s.cache) - 1; i > 0 && len(s.cache) > cacheSize; i-- {
+		if p, ok := s.cache[i].model.(ProblemScreen); ok && p.hasDrafts() {
+			continue
+		}
+		s.cache = append(s.cache[:i], s.cache[i+1:]...)
 	}
 }
 

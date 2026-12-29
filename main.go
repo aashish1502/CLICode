@@ -19,7 +19,15 @@ func main() {
 	router := screens.NewRouter()
 
 	p := tea.NewProgram(router, tea.WithAltScreen())
-	_, runErr := p.Run()
+	final, runErr := p.Run()
+
+	// Only a normal exit counts as one. After an error the run is left open, so
+	// the next start can tell something went wrong.
+	if r, ok := final.(screens.Router); ok && runErr == nil {
+		if err := r.Shutdown(); err != nil {
+			log.Printf("shutting down: %v", err)
+		}
+	}
 
 	// Closed explicitly rather than with defer: os.Exit below would skip a
 	// deferred call, and the database should be released either way.

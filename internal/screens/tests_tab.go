@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textarea"
@@ -38,8 +39,16 @@ type testsTab struct {
 	width, height int
 }
 
-func newTestsTab(tests []models.TestCase) testsTab {
-	return testsTab{original: tests, edits: map[int]models.TestCase{}}
+// newTestsTab starts from the edits restored from a draft. One for a case the
+// problem no longer has is dropped.
+func newTestsTab(tests []models.TestCase, edits map[int]models.TestCase) testsTab {
+	t := testsTab{original: tests, edits: map[int]models.TestCase{}}
+	for i, tc := range edits {
+		if i >= 0 && i < len(tests) {
+			t.edits[i] = tc
+		}
+	}
+	return t
 }
 
 // test returns a case as the user last left it.
@@ -93,18 +102,28 @@ func (t testsTab) startEditing() (testsTab, tea.Cmd) {
 	return t, cmd
 }
 
-// stopEditing keeps what was typed. A case put back to how it came is no longer
-// marked as edited.
-func (t testsTab) stopEditing() testsTab {
-	edited := models.TestCase{
+// withFields returns the edits including the case being typed right now. A case
+// put back to how it came is not an edit.
+func (t testsTab) withFields() map[int]models.TestCase {
+	edits := maps.Clone(t.edits)
+	if !t.editing {
+		return edits
+	}
+	typed := models.TestCase{
 		Input:          t.fields[inputField].Value(),
 		ExpectedOutput: t.fields[expectedField].Value(),
 	}
-	if edited == t.original[t.selected] {
-		delete(t.edits, t.selected)
+	if typed == t.original[t.selected] {
+		delete(edits, t.selected)
 	} else {
-		t.edits[t.selected] = edited
+		edits[t.selected] = typed
 	}
+	return edits
+}
+
+// stopEditing keeps what was typed.
+func (t testsTab) stopEditing() testsTab {
+	t.edits = t.withFields()
 	t.editing = false
 	return t.reveal()
 }
@@ -144,6 +163,11 @@ func (t testsTab) Update(msg tea.Msg) (testsTab, tea.Cmd) {
 		return t.scrollTo(t.top + t.height/2), nil
 	case "ctrl+u":
 		return t.scrollTo(t.top - t.height/2), nil
+	case "r":
+		edits := maps.Clone(t.edits)
+		delete(edits, t.selected)
+		t.edits = edits
+		return t.reveal(), nil
 	case "i", "enter":
 		return t.startEditing()
 	}

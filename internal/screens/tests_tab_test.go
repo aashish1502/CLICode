@@ -29,8 +29,8 @@ func TestTShowsTheTestsBesideTheCode(t *testing.T) {
 }
 
 func TestTFromTheEditorFocusesTheTests(t *testing.T) {
-	s := openTests(t, "t", "l", "t")
-	if s.activePane != problemPane || s.tab != testsTabID {
+	s := openTests(t, "t", "l", "enter", "t")
+	if s.codeEditor.Focused() || s.activePane != problemPane || s.tab != testsTabID {
 		t.Errorf("pane %v, tab %v; want the tests tab focused", s.activePane, s.tab)
 	}
 }

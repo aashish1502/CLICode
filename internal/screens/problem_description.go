@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -64,6 +65,28 @@ func heading(s string) string { return " " + design.Title.Render(s) }
 func wrap(text string, width, indent int) string {
 	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\t", "    ").Replace(text)
 	pad := strings.Repeat(" ", indent)
-	wrapped := ansi.Wrap(text, max(1, width-indent-1), "")
-	return pad + strings.ReplaceAll(wrapped, "\n", "\n"+pad)
+	lines := strings.Split(ansi.Wrap(text, max(1, width-indent-1), ""), "\n")
+
+	// Every line has to carry its own colours: a pane draws its border between
+	// one line and the next, which ends any colour still open.
+	open := ""
+	for i, line := range lines {
+		start := open
+		for _, code := range colourCode.FindAllString(line, -1) {
+			if code == colourReset || code == "\x1b[m" {
+				open = ""
+			} else {
+				open += code
+			}
+		}
+		if open != "" {
+			line += colourReset
+		}
+		lines[i] = pad + start + line
+	}
+	return strings.Join(lines, "\n")
 }
+
+const colourReset = "\x1b[0m"
+
+var colourCode = regexp.MustCompile("\x1b\\[[0-9;]*m")

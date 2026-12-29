@@ -185,7 +185,7 @@ func TestLineNumbersWidenForLongFiles(t *testing.T) {
 }
 
 func TestCursorBlinksButIsSolidWhileTyping(t *testing.T) {
-	e := New(20, 3).SetValue("abc")
+	e := New(20, 3).SetValue("abc").SetFocused(true).Blink(true)
 	size := lipgloss.Width(e.View())
 	for i, want := range []bool{true, false, true} {
 		if e = e.Blink(true); e.cursorHidden != want {

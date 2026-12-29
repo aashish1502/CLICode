@@ -13,6 +13,7 @@ package catalog
 import (
 	"context"
 	"log"
+	"os"
 
 	"github.com/aashish1502/clicode/data"
 	"github.com/aashish1502/clicode/internal/loader"
@@ -28,6 +29,19 @@ type Catalog interface {
 	// Solutions returns every saved buffer for a problem, keyed by language.
 	Solutions(ctx context.Context, problemID int) (map[string]string, error)
 	SaveSolution(ctx context.Context, problemID int, language, code string) error
+
+	// Drafts is the work on a problem not yet saved. SaveDrafts replaces all of
+	// it, so passing none clears what was stored.
+	Drafts(ctx context.Context, problemID int) (models.Drafts, error)
+	SaveDrafts(ctx context.Context, problemID int, drafts models.Drafts) error
+
+	// EndRun marks a normal exit. Skipping it is how a crash is recognised.
+	EndRun(ctx context.Context) error
+
+	// Interrupted lists unsaved work left by runs that ended unexpectedly, and
+	// ResolveInterrupted keeps or discards it.
+	Interrupted(ctx context.Context) ([]models.DraftInfo, error)
+	ResolveInterrupted(ctx context.Context, keep bool) error
 
 	// LastLanguage and LastOpened are what replaced session.json.
 	LastLanguage(ctx context.Context, problemID int) (string, error)
@@ -66,12 +80,20 @@ func openAt(path string) Catalog {
 		// are still reachable.
 		log.Printf("catalog: seeding failed: %v", err)
 	}
-	return &local{db: db}
+	runID, err := db.StartRun(context.Background(), os.Getpid())
+	if err != nil {
+		// Drafts still work; only noticing a crash of this run does not.
+		log.Printf("catalog: %v", err)
+	}
+	return &local{db: db, runID: runID}
 }
 
 // local is the normal case: everything served from SQLite.
 type local struct {
-	db *store.DB
+	db    *store.DB
+	runID int64
+
+	interrupted []int64 // runs found by Interrupted and not yet resolved
 }
 
 func (l *local) List(ctx context.Context) ([]models.ProblemListItem, error) {
@@ -89,6 +111,16 @@ func (l *local) Solutions(ctx context.Context, problemID int) (map[string]string
 func (l *local) SaveSolution(ctx context.Context, problemID int, language, code string) error {
 	return l.db.SaveSolution(ctx, problemID, language, code)
 }
+
+func (l *local) Drafts(ctx context.Context, problemID int) (models.Drafts, error) {
+	return l.db.Drafts(ctx, problemID)
+}
+
+func (l *local) SaveDrafts(ctx context.Context, problemID int, drafts models.Drafts) error {
+	return l.db.SaveDrafts(ctx, l.runID, problemID, drafts)
+}
+
+func (l *local) EndRun(ctx context.Context) error { return l.db.EndRun(ctx, l.runID) }
 
 func (l *local) LastLanguage(ctx context.Context, problemID int) (string, error) {
 	return l.db.LastLanguage(ctx, problemID)
@@ -128,6 +160,12 @@ func (seedOnly) Solutions(context.Context, int) (map[string]string, error) {
 func (seedOnly) SaveSolution(context.Context, int, string, string) error {
 	return ErrReadOnly
 }
+
+func (seedOnly) Drafts(context.Context, int) (models.Drafts, error) { return models.Drafts{}, nil }
+
+func (seedOnly) SaveDrafts(context.Context, int, models.Drafts) error { return ErrReadOnly }
+
+func (seedOnly) EndRun(context.Context) error { return nil }
 
 func (seedOnly) LastLanguage(context.Context, int) (string, error) { return "", nil }
 

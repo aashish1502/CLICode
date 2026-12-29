@@ -43,6 +43,7 @@ func openEditor(t *testing.T, r Router) Router {
 	r, _ = send(t, r, NavigateToProblemListMsg{})
 	r, _ = send(t, r, NavigateToProblemMsg{ProblemID: 1})
 	r, _ = send(t, r, key("l"))
+	r, _ = send(t, r, key("enter"))
 	return r
 }
 

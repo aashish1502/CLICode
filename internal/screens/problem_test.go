@@ -70,7 +70,7 @@ func TestLanguageSetIncludesUnknownStubbedLanguage(t *testing.T) {
 // key builds a KeyMsg the way bubbletea would deliver it.
 func key(s string) tea.KeyMsg {
 	switch s {
-	case "enter":
+	case "enter", "\n":
 		return tea.KeyMsg{Type: tea.KeyEnter}
 	case "esc":
 		return tea.KeyMsg{Type: tea.KeyEsc}
@@ -377,7 +377,7 @@ func TestStatusClearsOnTheNextKeypress(t *testing.T) {
 
 // Pasting code used to push the editor pane out of its box and break the screen.
 func TestPastingCodeKeepsTheScreenIntact(t *testing.T) {
-	for _, keys := range []string{"l", "li"} { // normal mode, insert mode
+	for _, keys := range []string{"l\n", "l\ni"} { // normal mode, insert mode
 		var s tea.Model = NewProblemScreen(ProblemArgs{
 			Problem:   problemWithStubs("python"),
 			Width:     80,

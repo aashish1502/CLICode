@@ -18,6 +18,8 @@ func TestChoosingAThemeAppliesAndSavesIt(t *testing.T) {
 	t.Cleanup(func() { design.Use("") })
 	r := newTestRouter(t)
 	r, _ = send(t, r, NavigateToSettingsMsg{})
+	r, open := send(t, r, key("enter"))
+	r = settle(t, r, open)
 	r, cmd := send(t, r, key("j"))
 	r, _ = send(t, r, cmd())
 
@@ -50,7 +52,7 @@ func TestAnUnreadableConfigIsNotOverwritten(t *testing.T) {
 	}
 
 	r := newRouterSharingHome(t)
-	r, _ = send(t, r, NavigateToSettingsMsg{})
+	r, _ = send(t, r, NavigateToThemeMsg{})
 	r, _ = send(t, r, SetThemeMsg{ID: "dos"})
 	r, _ = send(t, r, ThemeSavedMsg{Err: r.cfgErr})
 
@@ -82,7 +84,7 @@ func TestEveryScreenFillsTheTerminal(t *testing.T) {
 		w, h := size[0], size[1]
 		r, _ = send(t, r, tea.WindowSizeMsg{Width: w, Height: h})
 		for name, msg := range map[string]tea.Msg{
-			"menu": NavigateToMenuMsg{}, "settings": NavigateToSettingsMsg{},
+			"menu": NavigateToMenuMsg{}, "settings": NavigateToSettingsMsg{}, "theme": NavigateToThemeMsg{},
 			"list": NavigateToProblemListMsg{}, "problem": NavigateToProblemMsg{ProblemID: 1},
 			"missing problem": NavigateToProblemMsg{ProblemID: 9999},
 		} {
@@ -92,4 +94,38 @@ func TestEveryScreenFillsTheTerminal(t *testing.T) {
 		}
 	}
 	wantExactSize(t, "title", newTestRouter(t).View(), 80, 24)
+}
+
+func TestWrappedTextKeepsItsColourOnEveryLine(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(termenv.Ascii) })
+
+	lines := strings.Split(wrap("plain "+design.Help.Render("dim words that wrap over lines")+" plain again", 16, 1), "\n")
+	start, _, _ := strings.Cut(design.Help.Render("x"), "x")
+	for i, l := range lines[1:3] {
+		if !strings.HasPrefix(l, " "+start) || !strings.HasSuffix(l, "\x1b[0m") {
+			t.Errorf("line %d does not carry its own colour: %q", i+2, l)
+		}
+	}
+	if last := lines[len(lines)-1]; strings.Contains(last, start) {
+		t.Errorf("the colour ran on into plain text: %q", last)
+	}
+}
+
+func TestSettingsShowsTheThemeAndComesBack(t *testing.T) {
+	t.Cleanup(func() { design.Use("") })
+	r := newTestRouter(t)
+	r, _ = send(t, r, NavigateToMenuMsg{})
+	r, _ = send(t, r, NavigateToSettingsMsg{})
+	for _, k := range []string{"enter", "j", "esc"} {
+		var cmd tea.Cmd
+		r, cmd = send(t, r, key(k))
+		r = settle(t, r, cmd)
+	}
+	if _, ok := visible(t, r).(SettingsScreen); !ok {
+		t.Fatalf("esc from the theme went to %T, want SettingsScreen", visible(t, r))
+	}
+	if want := design.Themes()[1].Name; !strings.Contains(r.View(), want) {
+		t.Errorf("settings does not show the new theme %q:\n%s", want, r.View())
+	}
 }
