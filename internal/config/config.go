@@ -10,6 +10,9 @@ type Config struct {
 	DefaultLanguage string `json:"defaultLanguage"`
 	AuthToken       string `json:"authToken"`
 
+	// Theme is a design.Theme id. An unknown or empty one gets the default.
+	Theme string `json:"theme"`
+
 	// Languages is the set the editor lets you write in, by canonical id
 	// ("python", "kotlin"). It is a property of the judge, not of any one
 	// problem, so it is deliberately independent of which languages ship

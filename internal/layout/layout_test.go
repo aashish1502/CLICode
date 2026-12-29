@@ -54,8 +54,8 @@ func TestSizesTooSmallToDrawDoNotPanic(t *testing.T) {
 }
 
 func TestTabsShrinkToTheOpenOne(t *testing.T) {
-	p := Pane{Tabs: []string{"Problem", "Tests", "Submissions"}, Tab: 1}
-	if top := strings.Split(ansi.Strip(p.Render(40, 3)), "\n")[0]; !strings.Contains(top, "Problem │ Tests │ Submissions") {
+	p := Pane{Tabs: []string{"Problem", "Tests", "Submissions"}, Tab: 1, Active: true}
+	if top := strings.Split(ansi.Strip(p.Render(40, 3)), "\n")[0]; !strings.Contains(top, " Problem ═[ Tests ]═ Submissions ") {
 		t.Errorf("wide pane should name every tab: %q", top)
 	}
 	narrow := p.Render(20, 3)
@@ -67,7 +67,7 @@ func TestTabsShrinkToTheOpenOne(t *testing.T) {
 
 func TestHintsAreDroppedWhole(t *testing.T) {
 	hints := []string{"j/k scroll", "q back", "m menu"}
-	if got, want := Hints(hints, 20), "j/k scroll   q back"; got != want {
+	if got, want := Hints(hints, 20), "j/k SCROLL   q BACK"; got != want {
 		t.Errorf("Hints = %q, want %q", got, want)
 	}
 }

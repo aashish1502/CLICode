@@ -5,23 +5,8 @@ import (
 
 	"github.com/aashish1502/clicode/internal/design"
 	"github.com/aashish1502/clicode/internal/languages"
+	"github.com/aashish1502/clicode/internal/layout"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-)
-
-var (
-	pickerBox = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("#eb650c")).
-			Padding(1, 3)
-
-	pickerTitle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(lipgloss.Color("230"))
-
-	pickerCursor = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#eb650c")).
-			Bold(true)
 )
 
 // languagePicker is a modal list of every language the buffer can be opened in.
@@ -88,15 +73,20 @@ func (p languagePicker) Update(msg tea.KeyMsg) (languagePicker, string) {
 }
 
 // View renders the modal centred in the terminal. It replaces the split-pane
-// view while open rather than floating over it — compositing over existing ANSI
-// output is a layout concern, and belongs with the rest of the layout work.
+// view while open rather than floating over it. A list too long for the terminal
+// scrolls with the cursor.
 func (p languagePicker) View(width, height int, current string) string {
-	rows := make([]string, 0, len(p.langs))
+	bodyHeight := layout.BodyHeight(height)
+	paneHeight := min(len(p.langs)+6, bodyHeight)
+	visible := max(1, paneHeight-6)
+	top := max(0, min(p.cursor-visible/2, len(p.langs)-visible))
 
-	for i, l := range p.langs {
-		cursor := "  "
+	rows := []string{""}
+	for i := top; i < min(top+visible, len(p.langs)); i++ {
+		l := p.langs[i]
+		cursor := "    "
 		if i == p.cursor {
-			cursor = pickerCursor.Render("▸ ")
+			cursor = design.ListCursor.Render("  ▶ ")
 		}
 
 		name := l.DisplayName
@@ -104,24 +94,21 @@ func (p languagePicker) View(width, height int, current string) string {
 			name += " (current)"
 		}
 
-		// Green means this problem ships starter code for the language.
-		// Everything else is still selectable — it just opens on a comment.
-		style := design.LanguageBare
+		// Everything is selectable. A language without starter code just opens
+		// on a comment.
 		if p.stubbed[l.ID] {
-			style = design.LanguageStubbed
+			name = design.LanguageStubbed.Render(name + " *")
+		} else {
+			name = design.LanguageBare.Render(name)
 		}
-
-		rows = append(rows, cursor+style.Render(name))
+		rows = append(rows, cursor+name)
 	}
+	rows = append(rows, "", "  "+design.LanguageStubbed.Render("*")+design.Help.Render(" starter code available"), "")
 
-	body := lipgloss.JoinVertical(lipgloss.Left,
-		pickerTitle.Render("Select language"),
-		"",
-		strings.Join(rows, "\n"),
-		"",
-		design.Help.Render("green = starter code available"),
-		design.Help.Render("j/k: move   enter: select   esc: cancel"),
-	)
-
-	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, pickerBox.Render(body))
+	return layout.Screen(
+		" "+design.Help.Render("CLICODE ›")+" "+design.Title.Render("LANGUAGE"),
+		layout.Dialog(layout.Pane{Title: "SELECT LANGUAGE", Body: strings.Join(rows, "\n"), Active: true},
+			40, paneHeight, width, bodyHeight),
+		" "+layout.Hints([]string{"j/k move", "enter select", "esc cancel"}, width-1),
+		width, height)
 }

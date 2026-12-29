@@ -152,7 +152,7 @@ func (t testsTab) Update(msg tea.Msg) (testsTab, tea.Cmd) {
 
 const (
 	testIndent = 3
-	testLabel  = len("Expected") + 2
+	testLabel  = len("EXPECTED") + 2
 )
 
 // lines renders the whole list, and reports which lines the selected case is on.
@@ -165,17 +165,17 @@ func (t testsTab) lines() (lines []string, first, last int) {
 			first = len(lines)
 		}
 
-		title := fmt.Sprintf("   Test %d", i+1)
+		title := fmt.Sprintf("   TEST %d", i+1)
 		if i == t.selected {
-			title = design.ListCursor.Render(fmt.Sprintf(" ▶ Test %d", i+1))
+			title = design.ListCursor.Render(fmt.Sprintf(" ▶ TEST %d", i+1))
 		}
 		if _, ok := t.edits[i]; ok {
 			title += design.Help.Render(" · edited")
 		}
 		tc := t.test(i)
 		lines = append(lines, title)
-		lines = append(lines, labelled("Input", tc.Input, t.width)...)
-		lines = append(lines, labelled("Expected", tc.ExpectedOutput, t.width)...)
+		lines = append(lines, labelled("INPUT", tc.Input, t.width)...)
+		lines = append(lines, labelled("EXPECTED", tc.ExpectedOutput, t.width)...)
 
 		if i == t.selected {
 			last = len(lines) - 1
@@ -231,10 +231,10 @@ func (t testsTab) editView() string {
 		return label + "\n" + pad + strings.ReplaceAll(t.fields[field].View(), "\n", "\n"+pad)
 	}
 	return strings.Join([]string{
-		" " + design.Title.Render(fmt.Sprintf("Editing test %d", t.selected+1)),
-		section(inputField, "Input"),
+		" " + design.Title.Render(fmt.Sprintf("EDITING TEST %d", t.selected+1)),
+		section(inputField, "INPUT"),
 		"",
-		section(expectedField, "Expected"),
+		section(expectedField, "EXPECTED"),
 	}, "\n")
 }
 

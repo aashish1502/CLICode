@@ -111,11 +111,11 @@ func TestDescribeRendersAnIncompleteProblem(t *testing.T) {
 
 func TestNarrowTerminalShowsOnePaneAtATime(t *testing.T) {
 	var s tea.Model = NewProblemScreen(ProblemArgs{Problem: realProblem(t), Width: 60, Height: 20})
-	if v := s.View(); !strings.Contains(v, "Problem │") || strings.Contains(v, "Editor ─") {
+	if v := s.View(); !strings.Contains(v, "[ PROBLEM ]") || strings.Contains(v, "═ EDITOR ") {
 		t.Errorf("want only the problem pane:\n%s", v)
 	}
 	s, _ = s.Update(tea.KeyMsg{Type: tea.KeyCtrlW})
-	if v := s.View(); strings.Contains(v, "Problem │") || !strings.Contains(v, "Editor ─") {
+	if v := s.View(); strings.Contains(v, "[ PROBLEM ]") || !strings.Contains(v, "═ EDITOR ") {
 		t.Errorf("want only the editor pane after ctrl+w:\n%s", v)
 	}
 }

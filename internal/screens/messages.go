@@ -25,8 +25,21 @@ type SaveSolutionMsg struct {
 }
 
 // SolutionSavedMsg reports the outcome of a SaveSolutionMsg back to the screen
-// that asked, so it can show "written" or the reason it could not be.
+// that asked, so it can show "written" or the reason it could not be. The router
+// delivers it to the screen for ProblemID, whichever screen is visible by then.
 type SolutionSavedMsg struct {
-	Language string
-	Err      error
+	ProblemID int
+	Language  string
+	Code      string // what was written, which the buffer may have moved on from
+	Err       error
 }
+
+// SetThemeMsg asks the router to switch theme and remember the choice.
+type SetThemeMsg struct{ ID string }
+
+// ThemeSavedMsg reports whether that choice was written to config.json.
+type ThemeSavedMsg struct{ Err error }
+
+// cursorBlinkMsg arrives about twice a second for the visible screen to blink
+// its cursor on.
+type cursorBlinkMsg struct{}

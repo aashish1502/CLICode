@@ -8,8 +8,10 @@ import (
 
 	"github.com/aashish1502/clicode/data"
 	"github.com/aashish1502/clicode/internal/design"
+	"github.com/aashish1502/clicode/internal/layout"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // userArtPath is where a user drops their own title art to override the one
@@ -19,29 +21,45 @@ const userArtPath = "art/current.txt"
 // titleTickMsg fires when the auto-advance timer expires.
 type titleTickMsg struct{}
 
-var (
-	artStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#eb650c"))
+// bootTickMsg types the next few characters of the startup report.
+type bootTickMsg struct{}
 
-	hintStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("241")).
-			Italic(true)
+const (
+	bootInterval = 30 * time.Millisecond
+	bootStep     = 4 // characters typed per tick
+	titleHold    = 2 * time.Second
+
+	bootLabelWidth = 16 // label and its dots
+	bootValueWidth = 24
 )
 
-// TitleScreen displays ASCII art, then transitions to the problem list on any
-// keypress or after a short timer.
+// bootLine is one row of the startup report. The values are real, so a problem
+// shows up here before it shows up anywhere else.
+type bootLine struct {
+	label, value string
+	bad          bool
+}
+
+// version is shown on the splash screen and the menu.
+const version = "v0.1.0-alpha"
+
+// TitleScreen displays ASCII art and types out a startup report, then moves to
+// the menu by itself. Any keypress skips straight there.
 //
 // The art stays swappable without recompiling: drop a file at
 // ~/.clicode/art/current.txt and it wins over the copy built into the binary.
 type TitleScreen struct {
 	art    string
+	report []bootLine
+	typed  int // characters of the report shown so far
 	width  int
 	height int
 }
 
-func NewTitleScreen(width, height int) TitleScreen {
+func NewTitleScreen(report []bootLine, width, height int) TitleScreen {
 	return TitleScreen{
 		art:    loadArt(),
+		report: report,
 		width:  width,
 		height: height,
 	}
@@ -92,25 +110,52 @@ func fallbackArt() string {
 \___/_____/___/   \____/\____/\__,_/\___/`
 }
 
-func (s TitleScreen) Init() tea.Cmd {
-	return tea.Tick(4*time.Second, func(time.Time) tea.Msg {
-		return titleTickMsg{}
-	})
+func (s TitleScreen) Init() tea.Cmd { return bootTick() }
+
+func bootTick() tea.Cmd {
+	return tea.Tick(bootInterval, func(time.Time) tea.Msg { return bootTickMsg{} })
 }
 
 func (s TitleScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg.(type) {
+	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m := msg.(tea.WindowSizeMsg)
-		s.width = m.Width
-		s.height = m.Height
-		return s, nil
+		s.width = msg.Width
+		s.height = msg.Height
 
-	// Timer expired or any key pressed — move to the main menu.
+	case bootTickMsg:
+		if s.width == 0 {
+			return s, bootTick() // nothing is on screen yet
+		}
+		s.typed += bootStep
+		if s.typed < len(s.report)*(bootLabelWidth+bootValueWidth) {
+			return s, bootTick()
+		}
+		return s, tea.Tick(titleHold, func(time.Time) tea.Msg { return titleTickMsg{} })
+
 	case titleTickMsg, tea.KeyMsg:
 		return s, func() tea.Msg { return NavigateToMenuMsg{} }
 	}
 	return s, nil
+}
+
+// bootReport renders what has been typed so far. Every row is always present at
+// full width, so the page does not shift as it fills in.
+func (s TitleScreen) bootReport() string {
+	const width = bootLabelWidth + bootValueWidth
+	rows := make([]string, len(s.report))
+	for i, l := range s.report {
+		shown := s.typed - i*width
+		label := l.label + " " + strings.Repeat(".", max(0, bootLabelWidth-len(l.label)-2)) + " "
+		style := design.Title
+		if l.bad {
+			style = design.Error
+		}
+		rows[i] = layout.Fit(
+			design.Help.Render(ansi.Truncate(label, max(0, shown), ""))+
+				style.Render(ansi.Truncate(l.value, max(0, min(shown-bootLabelWidth, bootValueWidth)), "")),
+			width, 1)
+	}
+	return strings.Join(rows, "\n")
 }
 
 func (s TitleScreen) View() string {
@@ -118,17 +163,16 @@ func (s TitleScreen) View() string {
 		return ""
 	}
 
-	art := artStyle.Render(s.art)
-	version := design.Help.Render("v0.1.0-alpha")
-	hint := hintStyle.Render("press any key to continue")
-
+	art := design.ListCursor.Render(s.art)
+	hint := design.Help.Render("PRESS ANY KEY TO CONTINUE")
 	block := lipgloss.JoinVertical(lipgloss.Center,
-		art,
-		"",
-		version,
-		"",
-		hint,
-	)
+		art, "", design.Help.Render(version), "", s.bootReport(), "", hint)
 
-	return lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, block)
+	// In a small terminal the art wins: it may be the user's own.
+	if lipgloss.Height(block) > s.height || lipgloss.Width(block) > s.width {
+		block = lipgloss.JoinVertical(lipgloss.Center, art, "", hint)
+	}
+	return layout.Fit(
+		lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, block),
+		s.width, s.height)
 }

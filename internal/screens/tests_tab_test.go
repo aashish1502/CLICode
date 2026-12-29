@@ -21,7 +21,7 @@ func openTests(t *testing.T, keys ...string) ProblemScreen {
 
 func TestTShowsTheTestsBesideTheCode(t *testing.T) {
 	v := ansi.Strip(openTests(t).View())
-	for _, want := range []string{"Test 1", "[2,7,11,15]", "class Solution"} {
+	for _, want := range []string{"TEST 1", "[2,7,11,15]", "class Solution"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}
@@ -55,7 +55,7 @@ func TestEditingATest(t *testing.T) {
 	if got := s.tests.test(0); got != s.problem.TestCases[0] {
 		t.Errorf("a different test changed: %+v", got)
 	}
-	if v := ansi.Strip(s.View()); !strings.Contains(v, "Test 2 · edited") {
+	if v := ansi.Strip(s.View()); !strings.Contains(v, "TEST 2 · edited") {
 		t.Errorf("the edited test is not marked:\n%s", v)
 	}
 }
@@ -101,7 +101,7 @@ func TestSelectedTestIsAlwaysOnScreen(t *testing.T) {
 	for _, k := range []string{"j", "k"} {
 		for i := 0; i < 32; i++ {
 			s = press(t, s, k)
-			if v := ansi.Strip(s.View()); !strings.Contains(v, "▶ Test ") {
+			if v := ansi.Strip(s.View()); !strings.Contains(v, "▶ TEST ") {
 				t.Fatalf("test %d is selected but off screen:\n%s", s.tests.selected+1, v)
 			}
 		}

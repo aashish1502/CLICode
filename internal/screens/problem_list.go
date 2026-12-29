@@ -223,14 +223,14 @@ func (s ProblemListScreen) header() string {
 		count = ""
 	}
 	return layout.Bar(
-		" "+design.Help.Render("CLICode ›")+" "+design.Title.Render("Problems"),
+		" "+design.Help.Render("CLICODE ›")+" "+design.Title.Render("PROBLEMS"),
 		design.Help.Render(count), s.width)
 }
 
 func (s ProblemListScreen) body() string {
 	h := layout.BodyHeight(s.height)
 	w, _ := layout.Inner(s.width, h)
-	pane := layout.Pane{Title: "Problems", Active: true}
+	pane := layout.Pane{Title: "PROBLEMS", Active: true}
 
 	switch {
 	case s.err != nil:
@@ -254,19 +254,19 @@ func (s ProblemListScreen) body() string {
 
 func (s ProblemListScreen) footer() string {
 	if s.searching {
-		return " " + cmdPrompt.Render("/") + cmdStyle.Render(s.query) + design.Help.Render("█   enter keep   esc clear")
+		return " " + design.BarKey.Render("/") + s.query + "█   " + layout.Hints([]string{"enter keep", "esc clear"}, s.width)
 	}
 	if s.err != nil {
-		return " " + design.Help.Render("q back")
+		return " " + layout.Hints([]string{"q back"}, s.width-1)
 	}
 
 	hints := []string{"j/k move", "enter open", "/ search", "q back", "● last opened", "✓ solved"}
 	left := " "
 	if s.query != "" {
-		left += cmdPrompt.Render("/") + cmdStyle.Render(s.query) + "   "
+		left += design.BarKey.Render("/") + s.query + "   "
 		hints = []string{"esc clear", "j/k move", "enter open", "/ new search", "q back"}
 	}
-	return left + design.Help.Render(layout.Hints(hints, s.width-lipgloss.Width(left)))
+	return left + layout.Hints(hints, s.width-lipgloss.Width(left))
 }
 
 // listColumns is the width of each column. Tags are the first to go when the
@@ -295,7 +295,7 @@ func (s ProblemListScreen) columns(w int) listColumns {
 }
 
 func (c listColumns) heading() string {
-	return design.Help.Render(c.join("", "#", "Title", "Level", "Tags", ""))
+	return design.Help.Render(c.join("", "#", "TITLE", "LEVEL", "TAGS", ""))
 }
 
 func (c listColumns) row(p models.ProblemListItem, selected, last bool) string {

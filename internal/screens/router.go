@@ -2,13 +2,18 @@ package screens
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/aashish1502/clicode/internal/catalog"
 	"github.com/aashish1502/clicode/internal/config"
+	"github.com/aashish1502/clicode/internal/design"
 	"github.com/aashish1502/clicode/internal/editor"
 	"github.com/aashish1502/clicode/internal/languages"
+	"github.com/aashish1502/clicode/internal/layout"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -40,6 +45,7 @@ type Router struct {
 	stack         stack
 	lastProblemID int
 	cfg           config.Config
+	cfgErr        error // why config.json could not be read, if it could not
 	width         int
 	height        int
 
@@ -53,8 +59,17 @@ type Router struct {
 	supported []languages.Language
 }
 
+// problemKey identifies the screen for one problem.
+func problemKey(id int) Key {
+	return Key{ID: problemScreenID, Arg: strconv.Itoa(id)}
+}
+
 func NewRouter() Router {
-	cfg, _ := config.Load()
+	cfg, cfgErr := config.Load()
+	if cfgErr != nil {
+		log.Printf("using default settings: %v", cfgErr)
+	}
+	design.Use(cfg.Theme)
 	data := catalog.Open()
 
 	// "Continue where you left off" is now derived from the progress table --
@@ -76,11 +91,52 @@ func NewRouter() Router {
 	r := Router{
 		lastProblemID: last,
 		cfg:           cfg,
+		cfgErr:        cfgErr,
 		supported:     supported,
 		data:          data,
 	}
-	r.stack.reset(Key{ID: titleScreenID}, NewTitleScreen(0, 0))
+	r.stack.reset(Key{ID: titleScreenID}, NewTitleScreen(r.bootReport(), 0, 0))
 	return r
+}
+
+// bootReport is what the splash screen types out: the state the app actually
+// started in.
+func (r Router) bootReport() []bootLine {
+	settings := bootLine{label: "SETTINGS", value: "OK"}
+	if r.cfgErr != nil {
+		settings.value, settings.bad = "UNREADABLE, DEFAULTS", true
+	}
+	database := bootLine{label: "DATABASE", value: "OK"}
+	if !r.data.Writable() {
+		database.value, database.bad = "UNAVAILABLE, READ ONLY", true
+	}
+
+	problems, solved := bootLine{label: "PROBLEMS"}, 0
+	last := "NONE"
+	items, err := r.data.List(context.Background())
+	if err != nil {
+		log.Printf("could not list problems at startup: %v", err)
+		problems.value, problems.bad = "UNREADABLE", true
+	} else {
+		for _, p := range items {
+			if p.Solved {
+				solved++
+			}
+			if p.Id == r.lastProblemID {
+				last = p.Title
+			}
+		}
+		problems.value = fmt.Sprintf("%d LOADED, %d SOLVED", len(items), solved)
+	}
+
+	return []bootLine{
+		settings,
+		database,
+		problems,
+		{label: "LANGUAGES", value: strconv.Itoa(len(r.supported))},
+		{label: "DISPLAY", value: strings.ToUpper(design.Current().Name)},
+		{label: "LAST SESSION", value: last},
+	}
 }
 
 // Close releases the catalog. Bubble Tea has no teardown hook, so main calls
@@ -93,10 +149,17 @@ func (r Router) Close() error {
 }
 
 func (r Router) Init() tea.Cmd {
+	blink := cursorBlink()
 	if m, ok := r.stack.current(); ok {
-		return m.Init()
+		return tea.Batch(m.Init(), blink)
 	}
-	return nil
+	return blink
+}
+
+// cursorBlink schedules the next blink. The router keeps the only timer, so
+// opening several problems cannot start several.
+func cursorBlink() tea.Cmd {
+	return tea.Tick(530*time.Millisecond, func(time.Time) tea.Msg { return cursorBlinkMsg{} })
 }
 
 func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -140,7 +203,7 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			log.Printf("could not record problem %d as opened: %v", id, err)
 		}
 
-		return r.navigate(Key{ID: problemScreenID, Arg: strconv.Itoa(id)}, Single, func() tea.Model {
+		return r.navigate(problemKey(id), Single, func() tea.Model {
 			ctx := context.Background()
 
 			problem, err := r.data.Problem(ctx, id)
@@ -179,20 +242,52 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return NewSettingsScreen(r.width, r.height)
 		})
 
+	case cursorBlinkMsg:
+		cmd := cursorBlink()
+		if current, ok := r.stack.current(); ok {
+			updated, c := current.Update(m)
+			r.stack.replaceCurrent(updated)
+			cmd = tea.Batch(cmd, c)
+		}
+		return r, cmd
+
+	case SetThemeMsg:
+		design.Use(m.ID)
+		r.cfg.Theme = m.ID
+		// Panes keep text that is already coloured. A resize makes every screen
+		// on the stack redraw it, and cached ones get one when they return.
+		cmd := r.stack.broadcast(tea.WindowSizeMsg{Width: r.width, Height: r.height})
+
+		// A config file that could not be read is left alone: saving would
+		// replace whatever is in it with defaults.
+		err := r.cfgErr
+		if err == nil {
+			err = config.Save(r.cfg)
+		}
+		if err != nil {
+			log.Printf("could not save the theme: %v", err)
+		}
+		return r, tea.Batch(cmd, func() tea.Msg { return ThemeSavedMsg{Err: err} })
+
 	case SaveSolutionMsg:
 		// Screens stay pure: ":w" asks, the router writes, and the outcome
 		// comes back as a message the screen can render.
-		save := m
-		return r, func() tea.Msg {
-			ctx := context.Background()
-			err := r.data.SaveSolution(ctx, save.ProblemID, save.Language, save.Code)
-			if err != nil {
-				log.Printf("saving problem %d (%s): %v", save.ProblemID, save.Language, err)
-			} else if merr := r.data.MarkOpened(ctx, save.ProblemID, save.Language); merr != nil {
-				log.Printf("could not record the language for problem %d: %v", save.ProblemID, merr)
-			}
-			return SolutionSavedMsg{Language: save.Language, Err: err}
+		//
+		// The write happens here rather than in the returned command, which
+		// would run in the background and could still be going when the app
+		// quits. It is one local statement, like the reads done on navigation.
+		ctx := context.Background()
+		err := r.data.SaveSolution(ctx, m.ProblemID, m.Language, m.Code)
+		if err != nil {
+			log.Printf("saving problem %d (%s): %v", m.ProblemID, m.Language, err)
+		} else if merr := r.data.MarkOpened(ctx, m.ProblemID, m.Language); merr != nil {
+			log.Printf("could not record the language for problem %d: %v", m.ProblemID, merr)
 		}
+		saved := SolutionSavedMsg{ProblemID: m.ProblemID, Language: m.Language, Code: m.Code, Err: err}
+		return r, func() tea.Msg { return saved }
+
+	case SolutionSavedMsg:
+		return r, r.stack.deliver(problemKey(m.ProblemID), m)
 
 	case NavigateBackMsg:
 		cmd, ok := r.stack.pop()
@@ -216,10 +311,11 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (r Router) View() string {
-	if m, ok := r.stack.current(); ok {
-		return m.View()
+	m, ok := r.stack.current()
+	if !ok || r.width == 0 {
+		return "Loading..."
 	}
-	return "Loading..."
+	return design.PaintScreen(layout.Fit(m.View(), r.width, r.height))
 }
 
 // navigate pushes a screen and brings it up to date before it is drawn.

@@ -50,20 +50,31 @@ func Bar(left, right string, w int) string {
 
 // Hints joins as many key hints as fit in w columns, dropping whole hints from
 // the end rather than cutting one in half.
+//
+// A hint is a key, a space, and what it does. Only the second part is put in
+// capitals: g and G are different keys.
 func Hints(hints []string, w int) string {
 	const gap = "   "
-	line := ""
+	line, used := "", 0
 	for _, h := range hints {
-		next := h
-		if line != "" {
-			next = line + gap + h
+		key, action, _ := strings.Cut(h, " ")
+		next := design.BarKey.Render(key) + " " + strings.ToUpper(action)
+		if used > 0 {
+			next = gap + next
 		}
-		if ansi.StringWidth(next) > w {
+		if used+ansi.StringWidth(next) > w {
 			break
 		}
-		line = next
+		line += next
+		used += ansi.StringWidth(next)
 	}
 	return line
+}
+
+// Dialog centres a pane in a body of bodyW by bodyH, shrinking it if need be.
+func Dialog(p Pane, w, h, bodyW, bodyH int) string {
+	w, h = min(w, bodyW), min(h, bodyH)
+	return Fit(lipgloss.Place(max(0, bodyW), max(0, bodyH), lipgloss.Center, lipgloss.Center, p.Render(w, h)), bodyW, bodyH)
 }
 
 // Screen stacks a one-row header, a body and a one-row footer into exactly w by
@@ -72,7 +83,7 @@ func Screen(header, body, footer string, w, h int) string {
 	return Fit(strings.Join([]string{
 		Fit(header, w, 1),
 		Fit(body, w, max(1, BodyHeight(h))),
-		Fit(footer, w, 1),
+		design.PaintBar(Fit(footer, w, 1)),
 	}, "\n"), w, h)
 }
 
@@ -92,6 +103,15 @@ type Pane struct {
 // Inner is the space inside a pane's border.
 func Inner(w, h int) (int, int) { return max(0, w-2), max(0, h-2) }
 
+// lines are the characters a border is drawn with. The active pane has a double
+// border, so it stands out by shape as well as colour.
+type lines struct{ topLeft, topRight, bottomLeft, bottomRight, across, down string }
+
+var (
+	singleLines = lines{"┌", "┐", "└", "┘", "─", "│"}
+	doubleLines = lines{"╔", "╗", "╚", "╝", "═", "║"}
+)
+
 // Render draws the pane at exactly w by h, border included.
 func (p Pane) Render(w, h int) string {
 	iw, ih := Inner(w, h)
@@ -99,55 +119,50 @@ func (p Pane) Render(w, h int) string {
 		return Fit("", w, h)
 	}
 
-	border := design.PaneBorder
+	border, l := design.PaneBorder, singleLines
 	if p.Active {
-		border = design.PaneBorderActive
+		border, l = design.PaneBorderActive, doubleLines
 	}
-	side := border.Render("│")
+	rule := func(n int) string { return border.Render(strings.Repeat(l.across, max(0, n))) }
 
+	label := p.label(iw-1, rule(1), border)
+	top := rule(iw)
+	if lw := ansi.StringWidth(label); lw > 0 && lw < iw {
+		top = rule(1) + label + rule(iw-1-lw)
+	}
+	bottom := rule(iw)
+	if note := " " + p.Note + " "; p.Note != "" && ansi.StringWidth(note) < iw {
+		bottom = rule(iw-1-ansi.StringWidth(note)) + border.Render(note) + rule(1)
+	}
+
+	side := border.Render(l.down)
 	rows := make([]string, 0, h)
-	rows = append(rows, border.Render("╭")+edge(p.label(iw, border), "", iw, border)+border.Render("╮"))
+	rows = append(rows, border.Render(l.topLeft)+top+border.Render(l.topRight))
 	for _, line := range strings.Split(Fit(p.Body, iw, ih), "\n") {
 		rows = append(rows, side+line+side)
 	}
-	rows = append(rows, border.Render("╰")+edge("", border.Render(p.Note), iw, border)+border.Render("╯"))
+	rows = append(rows, border.Render(l.bottomLeft)+bottom+border.Render(l.bottomRight))
 	return strings.Join(rows, "\n")
 }
 
-// label is the text set into the top border: the title, or the tabs. When the
-// tabs do not all fit, only the open one is named.
-func (p Pane) label(w int, border lipgloss.Style) string {
+// label is the text set into the top border: the title, or the tabs with the
+// open one in brackets. When the tabs do not all fit in w, only that one is
+// named.
+func (p Pane) label(w int, rule string, border lipgloss.Style) string {
 	if len(p.Tabs) == 0 {
-		return border.Render(p.Title)
-	}
-	names := make([]string, len(p.Tabs))
-	for i, name := range p.Tabs {
-		if i == p.Tab {
-			names[i] = design.Title.Render(name)
-		} else {
-			names[i] = border.Render(name)
-		}
-	}
-	all := strings.Join(names, border.Render(" │ "))
-	if ansi.StringWidth(all)+2 > w {
-		return names[p.Tab]
-	}
-	return all
-}
-
-// edge is a horizontal border w columns wide with an already coloured label at
-// one end. A label that does not fit is left out.
-func edge(left, right string, w int, border lipgloss.Style) string {
-	pad := func(s string) string {
-		if ansi.StringWidth(s) == 0 {
+		if p.Title == "" {
 			return ""
 		}
-		return " " + s + " "
+		return border.Render(" " + p.Title + " ")
 	}
-	left, right = pad(left), pad(right)
-	fill := w - ansi.StringWidth(left) - ansi.StringWidth(right)
-	if fill < 0 {
-		return border.Render(strings.Repeat("─", w))
+	open := border.Render("[") + design.Title.Render(" "+p.Tabs[p.Tab]+" ") + border.Render("]")
+	names := make([]string, len(p.Tabs))
+	for i, name := range p.Tabs {
+		names[i] = border.Render(" " + name + " ")
 	}
-	return left + border.Render(strings.Repeat("─", fill)) + right
+	names[p.Tab] = open
+	if all := strings.Join(names, rule); ansi.StringWidth(all) <= w {
+		return all
+	}
+	return open
 }

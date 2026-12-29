@@ -10,6 +10,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/aashish1502/clicode/internal/design"
 )
 
 // Mode represents the current Vim editing mode.
@@ -18,19 +20,6 @@ type Mode int
 const (
 	Normal Mode = iota
 	Insert
-)
-
-var (
-	cursorNormal = lipgloss.NewStyle().Reverse(true)
-	cursorInsert = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("0")).
-			Background(lipgloss.Color("39"))
-	modeNormal = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214"))
-	modeInsert = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
-	tildeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-
-	lineNumber        = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	lineNumberCurrent = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
 )
 
 // VimEditor is a self-contained Vim-modal editor that implements the Bubble Tea
@@ -46,6 +35,9 @@ type VimEditor struct {
 	Mode    Mode
 	yank    string // line yank buffer
 	pending string // buffered first key of a two-key sequence (dd, yy, gg)
+
+	cursorHidden bool // in the dark half of a blink
+	justTyped    bool // skip the next blink, so the cursor is solid while typing
 
 	clipboard Clipboard // nil means yanks stay inside the editor
 	yankOnly  bool      // the last yank never reached the clipboard
@@ -389,6 +381,7 @@ func (e VimEditor) Update(msg tea.Msg) (VimEditor, tea.Cmd) {
 	if !ok {
 		return e, nil
 	}
+	e.cursorHidden, e.justTyped = false, true
 	e, cmd := e.updateKey(key)
 	return e.clampLeft(), cmd
 }
@@ -578,6 +571,14 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 
 // ── View ──────────────────────────────────────────────────────────────────────
 
+// Blink moves the cursor to the other half of its blink. An editor that is not
+// active has a solid cursor.
+func (e VimEditor) Blink(active bool) VimEditor {
+	e.cursorHidden = active && !e.justTyped && !e.cursorHidden
+	e.justTyped = false
+	return e
+}
+
 // Cursor returns the cursor's line and column, counted from 1.
 func (e VimEditor) Cursor() (line, col int) { return e.row + 1, e.col + 1 }
 
@@ -637,22 +638,25 @@ func (e VimEditor) View() string {
 	digits := e.gutterWidth() - 2
 	rows := make([]string, 0, e.height)
 	for row := e.scroll; row < len(e.lines) && len(rows) < e.height; row++ {
-		style := lineNumber
+		style := design.LineNumber
 		if row == e.row {
-			style = lineNumberCurrent
+			style = design.LineNumberCurrent
 		}
 		rows = append(rows, style.Render(fmt.Sprintf(" %*d ", digits, row+1))+e.renderLine(row))
 	}
 	for len(rows) < e.height {
-		rows = append(rows, tildeStyle.Render(" ~"))
+		rows = append(rows, design.LineNumber.Render(" ~"))
 	}
 	return strings.Join(rows, "\n")
 }
 
 func (e VimEditor) renderLine(row int) string {
-	cursor := cursorNormal
+	cursor := design.CursorNormal
 	if e.Mode == Insert {
-		cursor = cursorInsert
+		cursor = design.CursorInsert
+	}
+	if e.cursorHidden {
+		cursor = lipgloss.NewStyle()
 	}
 	runes := []rune(e.lines[row])
 	width := e.textWidth()
@@ -666,7 +670,7 @@ func (e VimEditor) renderLine(row int) string {
 		// Keep a column for the marker, unless the cursor is what needs it.
 		if i < len(runes)-1 && used+w > width-1 && !isCursor || used+w > width {
 			if used < width {
-				sb.WriteString(tildeStyle.Render("…"))
+				sb.WriteString(design.LineNumber.Render("…"))
 			}
 			return sb.String()
 		}
@@ -685,7 +689,7 @@ func (e VimEditor) renderLine(row int) string {
 // ModeString returns a status-bar string for the current mode.
 func (e VimEditor) ModeString() string {
 	if e.Mode == Insert {
-		return modeInsert.Render("INSERT")
+		return design.BarInsert.Render(" INSERT ")
 	}
-	return modeNormal.Render("NORMAL")
+	return design.BarNormal.Render(" NORMAL ")
 }

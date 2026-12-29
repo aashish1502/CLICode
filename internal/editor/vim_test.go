@@ -183,3 +183,26 @@ func TestLineNumbersWidenForLongFiles(t *testing.T) {
 		t.Errorf("last line number missing:\n%s", v)
 	}
 }
+
+func TestCursorBlinksButIsSolidWhileTyping(t *testing.T) {
+	e := New(20, 3).SetValue("abc")
+	size := lipgloss.Width(e.View())
+	for i, want := range []bool{true, false, true} {
+		if e = e.Blink(true); e.cursorHidden != want {
+			t.Errorf("blink %d: hidden = %v, want %v", i+1, e.cursorHidden, want)
+		}
+		if got := lipgloss.Width(e.View()); got != size {
+			t.Errorf("blink %d changed the width from %d to %d", i+1, size, got)
+		}
+	}
+
+	if e = press(e, "l"); e.cursorHidden {
+		t.Error("a keypress should show the cursor at once")
+	}
+	if e = e.Blink(true); e.cursorHidden {
+		t.Error("the first blink after a keypress should leave the cursor solid")
+	}
+	if e = e.Blink(true).Blink(false); e.cursorHidden {
+		t.Error("an editor that is not active should have a solid cursor")
+	}
+}

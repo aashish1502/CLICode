@@ -22,11 +22,11 @@ func describe(p *models.Problem, width int) string {
 	}
 
 	for i, e := range p.Examples {
-		lines := []string{heading(fmt.Sprintf("Example %d", i+1))}
+		lines := []string{heading(fmt.Sprintf("EXAMPLE %d", i+1))}
 		for _, part := range []struct{ label, text string }{
-			{"Input", e.Input},
-			{"Output", e.Output},
-			{"Why", e.Explanation},
+			{"INPUT", e.Input},
+			{"OUTPUT", e.Output},
+			{"WHY", e.Explanation},
 		} {
 			if part.text != "" {
 				lines = append(lines, wrap(design.Label.Render(fmt.Sprintf("%-6s", part.label))+"  "+part.text, width, 3))
@@ -36,7 +36,7 @@ func describe(p *models.Problem, width int) string {
 	}
 
 	if len(p.Constraints) > 0 {
-		lines := []string{heading("Constraints")}
+		lines := []string{heading("CONSTRAINTS")}
 		for _, c := range p.Constraints {
 			lines = append(lines, wrap(c, width, 3))
 		}

@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"github.com/aashish1502/clicode/internal/design"
+	"github.com/aashish1502/clicode/internal/layout"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 type menuOption int
@@ -17,22 +17,7 @@ const (
 	menuQuit
 )
 
-var (
-	menuItemActive = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#eb650c")).
-			Bold(true)
-
-	menuItemNormal = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("250"))
-
-	menuItemDimmed = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("240"))
-
-	menuBox = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("63")).
-		Padding(1, 4)
-)
+var menuLabels = []string{"CONTINUE WHERE YOU LEFT OFF", "PROBLEM LIST", "SETTINGS", "QUIT"}
 
 type MenuScreen struct {
 	cursor        int
@@ -114,63 +99,23 @@ func (s MenuScreen) View() string {
 		return "Loading..."
 	}
 
-	type entry struct {
-		label   string
-		sub     string // optional dim subtitle
-		enabled bool
-	}
-
-	continueLabel := "Continue where you left off"
-	continueSub := ""
-	if s.lastProblemID == 0 {
-		continueSub = "no recent problem"
-	}
-
-	entries := []entry{
-		{continueLabel, continueSub, true},
-		{"Problem List", "", true},
-		{"Settings", "", true},
-		{"Quit", "", true},
-	}
-
-	var rows []string
-	for i, e := range entries {
-		cursor := "  "
+	rows := []string{""}
+	for i, label := range menuLabels {
 		if i == s.cursor {
-			cursor = "▶ "
+			rows = append(rows, design.ListCursor.Render("  ▶ "+label))
+		} else {
+			rows = append(rows, "    "+label)
 		}
-
-		var line string
-		switch {
-		case i == s.cursor:
-			line = menuItemActive.Render(cursor + e.label)
-		default:
-			line = menuItemNormal.Render(cursor + e.label)
+		if menuOption(i) == menuContinue && s.lastProblemID == 0 {
+			rows = append(rows, design.Help.Render("      no recent problem"))
 		}
-
-		if e.sub != "" {
-			sub := menuItemDimmed.Render("    " + e.sub)
-			line = lipgloss.JoinVertical(lipgloss.Left, line, sub)
-		}
-
-		rows = append(rows, line)
-		if i < len(entries)-1 {
-			rows = append(rows, "")
-		}
+		rows = append(rows, "")
 	}
 
-	box := menuBox.Render(strings.Join(rows, "\n"))
-
-	title := design.Title.Render("CLICode")
-	help := design.Help.Render("j/k: navigate  Enter: select  ctrl+q: quit")
-
-	block := lipgloss.JoinVertical(lipgloss.Center,
-		title,
-		"",
-		box,
-		"",
-		help,
-	)
-
-	return lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, block)
+	h := layout.BodyHeight(s.height)
+	return layout.Screen(
+		layout.Bar(" "+design.Title.Render("CLICODE"), design.Help.Render(version+" "), s.width),
+		layout.Dialog(layout.Pane{Title: "MENU", Body: strings.Join(rows, "\n"), Active: true}, 40, len(rows)+2, s.width, h),
+		" "+layout.Hints([]string{"j/k move", "enter select", "^Q quit"}, s.width-1),
+		s.width, s.height)
 }

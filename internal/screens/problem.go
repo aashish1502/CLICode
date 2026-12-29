@@ -32,12 +32,7 @@ const (
 	submissionsTab
 )
 
-var tabNames = []string{"Problem", "Tests", "Submissions"}
-
-var (
-	cmdStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
-	cmdPrompt = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
-)
+var tabNames = []string{"PROBLEM", "TESTS", "SUBMISSIONS"}
 
 type ProblemScreen struct {
 	activePane pane
@@ -67,6 +62,10 @@ type ProblemScreen struct {
 	// status is the transient line shown after a command -- "written", or why
 	// it could not be. Cleared on the next keypress.
 	status string
+
+	// leaveAfterSave is set by ":wq": go back once the save is known to have
+	// worked. A keypress before then cancels it.
+	leaveAfterSave bool
 
 	// writable is false when the catalog has no database behind it, so ":w"
 	// can say so instead of appearing to work.
@@ -281,9 +280,10 @@ func (s ProblemScreen) runCmd(cmd string) (ProblemScreen, tea.Cmd) {
 		if cmd == "w" {
 			return saved, save
 		}
-		// :wq and :x -- write, then leave. Both commands are sequenced so the
-		// save is issued before the navigation.
-		return saved, tea.Batch(save, func() tea.Msg { return NavigateBackMsg{} })
+		// :wq and :x leave only when SolutionSavedMsg reports success. With no
+		// save under way there is nothing to wait for, so stay and show why.
+		saved.leaveAfterSave = save != nil
+		return saved, save
 	}
 	s.status = "not an editor command: :" + cmd
 	return s, nil
@@ -330,11 +330,20 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return s, nil
 
+	case cursorBlinkMsg:
+		s.codeEditor = s.codeEditor.Blink(s.activePane == editorPane && !s.picker.open && !s.cmdMode)
+		return s, nil
+
 	case SolutionSavedMsg:
+		leave := s.leaveAfterSave
+		s.leaveAfterSave = false
 		if msg.Err != nil {
 			s.status = "write failed: " + msg.Err.Error()
-		} else {
-			s.status = fmt.Sprintf("written (%s)", msg.Language)
+			return s, nil
+		}
+		s.status = fmt.Sprintf("written (%s)", msg.Language)
+		if leave {
+			return s, func() tea.Msg { return NavigateBackMsg{} }
 		}
 		return s, nil
 
@@ -342,6 +351,7 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A keypress means the user has moved on; the previous result has been
 		// read or is no longer relevant.
 		s.status = ""
+		s.leaveAfterSave = false
 
 		// ── Language picker — modal, swallows every key while open ────────────
 		if s.picker.open {
@@ -521,7 +531,7 @@ func (s ProblemScreen) View() string {
 }
 
 func (s ProblemScreen) header() string {
-	left := " " + design.Help.Render("CLICode ›") + " " + design.Title.Render(s.problem.Title) +
+	left := " " + design.Help.Render("CLICODE ›") + " " + design.Title.Render(s.problem.Title) +
 		"   " + diffStyle(s.problem.Difficulty)
 
 	lang := languages.Get(s.language).DisplayName
@@ -551,7 +561,7 @@ func (s ProblemScreen) body() string {
 
 	line, col := s.codeEditor.Cursor()
 	code := layout.Pane{
-		Title:  "Editor",
+		Title:  "EDITOR",
 		Note:   fmt.Sprintf("%d:%d", line, col),
 		Body:   s.codeEditor.View(),
 		Active: s.activePane == editorPane,
@@ -571,7 +581,7 @@ func (s ProblemScreen) body() string {
 // the keys that do something right now.
 func (s ProblemScreen) footer() string {
 	if s.cmdMode {
-		return " " + cmdPrompt.Render(":") + cmdStyle.Render(s.cmdBuf)
+		return " " + design.BarKey.Render(":") + s.cmdBuf + "█"
 	}
 
 	mode := " "
@@ -595,27 +605,16 @@ func (s ProblemScreen) footer() string {
 	default:
 		hints = []string{"i insert", ":w save", "^W problem", "t tests", "^L language", "m menu"}
 	}
-	return mode + design.Help.Render(layout.Hints(hints, s.width-lipgloss.Width(mode)))
+	return mode + layout.Hints(hints, s.width-lipgloss.Width(mode))
 }
 
 func (s ProblemScreen) renderError() string {
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("196")).
-		Padding(2, 4).
-		Width(max(1, s.width-10)).
-		Align(lipgloss.Center)
-
-	content := lipgloss.JoinVertical(
-		lipgloss.Center,
-		design.Error.Render("Error loading problem"),
-		"",
-		s.err.Error(),
-		"",
-		design.Help.Render("Press 'm' for menu  |  'q' to quit"),
-	)
-
-	return layout.Fit(
-		lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, box.Render(content)),
+	const width = 60
+	body := "\n" + wrap(s.err.Error(), min(width, s.width)-2, 2)
+	return layout.Screen(
+		" "+design.Help.Render("CLICODE ›")+" "+design.Error.Render("COULD NOT LOAD PROBLEM"),
+		layout.Dialog(layout.Pane{Title: "ERROR", Body: body, Active: true},
+			width, strings.Count(body, "\n")+4, s.width, layout.BodyHeight(s.height)),
+		" "+layout.Hints([]string{"q back", "m menu"}, s.width-1),
 		s.width, s.height)
 }

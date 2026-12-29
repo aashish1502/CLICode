@@ -135,6 +135,22 @@ func (s *stack) broadcast(msg tea.Msg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// deliver sends a message to one particular screen, wherever it is: visible,
+// covered by another, or popped and cached. It does nothing if the screen is
+// gone.
+func (s *stack) deliver(k Key, msg tea.Msg) tea.Cmd {
+	for _, frames := range [][]frame{s.frames, s.cache} {
+		for i, f := range frames {
+			if f.key == k {
+				updated, cmd := f.model.Update(msg)
+				frames[i].model = updated
+				return cmd
+			}
+		}
+	}
+	return nil
+}
+
 func (s *stack) indexOf(k Key) int {
 	for i, f := range s.frames {
 		if f.key == k {
