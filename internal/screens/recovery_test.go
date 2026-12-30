@@ -265,6 +265,11 @@ func TestEBangGoesBackToTheLastSave(t *testing.T) {
 	if got := problemOnScreen(t, r); got.codeEditor.Value() != "# keep "+stub || got.unsaved() {
 		t.Errorf("got %q, unsaved %v", got.codeEditor.Value(), got.unsaved())
 	}
+	r, _ = send(t, r, key("u"))
+	if got := problemOnScreen(t, r).codeEditor.Value(); !strings.HasPrefix(got, "junk ") {
+		t.Errorf("u after :e! gave %q, want the discarded text back", got)
+	}
+	r, _ = send(t, r, tea.KeyMsg{Type: tea.KeyCtrlR})
 	if d := storedDrafts(t, tick(t, r), 1); len(d.Code) != 0 {
 		t.Errorf("the discarded draft is still stored: %v", d.Code)
 	}

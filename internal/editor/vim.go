@@ -1,17 +1,23 @@
-// Package editor provides a Vim-modal text editor component for Bubble Tea.
+// Package editor is the code editor: Vim's modes and commands, and the help with
+// writing code, which is highlighting, indentation and brackets.
+//
+// Both live here and are only reachable through VimEditor. It ignores every key
+// until SetFocused(true), so nothing outside can move the cursor or change the
+// text by passing it a key at the wrong time.
 package editor
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/aashish1502/clicode/internal/design"
+	"github.com/aashish1502/clicode/internal/editor/internal/syntax"
 )
 
 // Mode represents the current Vim editing mode.
@@ -32,13 +38,32 @@ type VimEditor struct {
 	left    int // first visible column, in runes
 	height  int
 	width   int
-	Mode    Mode
+	mode    Mode
 	yank    string // line yank buffer
 	pending string // buffered first key of a two-key sequence (dd, yy, gg)
 
 	focused      bool // keys are going to the editor, so it shows a cursor
 	cursorHidden bool // in the dark half of a blink
 	justTyped    bool // skip the next blink, so the cursor is solid while typing
+
+	// kinds says how to colour each rune of lines. It is worked out from
+	// kindsOf, and only again once the text no longer matches that.
+	language string
+	kinds    [][]syntax.Kind
+	kindsOf  string
+
+	// closers are the closing brackets and quotes that were added for the user
+	// and are still to the right of the cursor, innermost last.
+	closers []rune
+
+	// tabs counts the Tab presses just before the cursor, so Backspace can take
+	// each back whole.
+	tabs int
+
+	// undo and redo hold the text before and after each change, newest last.
+	// midStep is on while further typing belongs to the newest one.
+	undo, redo []undoStep
+	midStep    bool
 
 	clipboard Clipboard // nil means yanks stay inside the editor
 	yankOnly  bool      // the last yank never reached the clipboard
@@ -50,13 +75,34 @@ func New(width, height int) VimEditor {
 		lines:  []string{""},
 		width:  width,
 		height: height,
-		Mode:   Normal,
+		mode:   Normal,
 	}
 }
 
 // WithClipboard connects yy, dd, p and P to a clipboard.
 func (e VimEditor) WithClipboard(c Clipboard) VimEditor {
 	e.clipboard = c
+	return e
+}
+
+// SetLanguage says which language to colour the buffer as. One that is not known
+// is shown without colours.
+func (e VimEditor) SetLanguage(id string) VimEditor {
+	if id == e.language {
+		return e
+	}
+	e.language = id
+	e.kindsOf = e.Value()
+	e.kinds = syntax.Highlight(id, e.kindsOf)
+	return e
+}
+
+// highlight brings the colours up to date with the text.
+func (e VimEditor) highlight() VimEditor {
+	if code := e.Value(); code != e.kindsOf {
+		e.kindsOf = code
+		e.kinds = syntax.Highlight(e.language, code)
+	}
 	return e
 }
 
@@ -67,7 +113,8 @@ func (e VimEditor) SetSize(width, height int) VimEditor {
 	return e.clampScroll().clampLeft()
 }
 
-// SetValue replaces the buffer contents and resets the cursor.
+// SetValue replaces the buffer contents and resets the cursor. There is nothing
+// to undo afterwards; see Replace.
 func (e VimEditor) SetValue(content string) VimEditor {
 	e.lines = strings.Split(NormalizeNewlines(content), "\n")
 	if len(e.lines) == 0 {
@@ -78,7 +125,9 @@ func (e VimEditor) SetValue(content string) VimEditor {
 	e.scroll = 0
 	e.left = 0
 	e.pending = ""
-	return e
+	e.undo, e.redo, e.midStep = nil, nil, false
+	e.closers = nil
+	return e.highlight()
 }
 
 // Value returns the current buffer as a single string.
@@ -98,7 +147,7 @@ func (e VimEditor) currentLine() string {
 // maxCol returns the largest valid column for the current mode.
 func (e VimEditor) maxCol() int {
 	runes := []rune(e.currentLine())
-	if e.Mode == Normal {
+	if e.mode == Normal {
 		if len(runes) == 0 {
 			return 0
 		}
@@ -215,7 +264,7 @@ func (e VimEditor) insertText(text string) VimEditor {
 	e.lines = newLines
 	e.row += last
 	e.col = endCol
-	if e.Mode == Normal {
+	if e.mode == Normal {
 		e.col--
 	}
 	return e.clampCol().clampScroll()
@@ -230,12 +279,21 @@ func (e VimEditor) insertNewline() VimEditor {
 	}
 	before := string(runes[:col])
 	after := string(runes[col:])
-	indent := leadingSpaces(before)
+	outer := leadingSpaces(before)
+	indent := outer
+	if e.opensBlock(e.row, col) {
+		indent += indentUnit(line)
+	}
 
-	newLines := make([]string, 0, len(e.lines)+1)
+	newLines := make([]string, 0, len(e.lines)+2)
 	newLines = append(newLines, e.lines[:e.row+1]...)
 	newLines[e.row] = before
-	newLines = append(newLines, indent+after)
+	if col > 0 && col < len(runes) && closerOf[runes[col-1]] == runes[col] {
+		// Between { and }: the closing one gets a line of its own.
+		newLines = append(newLines, indent, outer+after)
+	} else {
+		newLines = append(newLines, indent+after)
+	}
 	newLines = append(newLines, e.lines[e.row+1:]...)
 	e.lines = newLines
 	e.row++
@@ -257,6 +315,19 @@ func (e VimEditor) backspace() VimEditor {
 		e.row--
 	}
 	return e.clampScroll()
+}
+
+// deleteForward deletes under the cursor. At the end of a line it joins the next
+// one on.
+func (e VimEditor) deleteForward() VimEditor {
+	line := []rune(e.currentLine())
+	if e.col < len(line) {
+		e.lines[e.row] = string(append(line[:e.col], line[e.col+1:]...))
+	} else if e.row < len(e.lines)-1 {
+		e.lines[e.row] += e.lines[e.row+1]
+		e.lines = append(e.lines[:e.row+1], e.lines[e.row+2:]...)
+	}
+	return e
 }
 
 // ── Normal-mode operations ────────────────────────────────────────────────────
@@ -379,12 +450,37 @@ func (e VimEditor) deleteChar() VimEditor {
 
 func (e VimEditor) Update(msg tea.Msg) (VimEditor, tea.Cmd) {
 	key, ok := msg.(tea.KeyMsg)
-	if !ok {
+	if !ok || !e.focused {
 		return e, nil
 	}
 	e.cursorHidden, e.justTyped = false, true
+	// Commands edit the lines in place. Giving them a copy keeps earlier copies
+	// of the editor, and the undo steps, as they were.
+	before := e
+	e.lines = slices.Clone(e.lines)
+
+	if e.mode == Normal && e.pending == "" && !key.Paste {
+		switch key.String() {
+		case "u":
+			return e.undoChange().clampLeft().highlight(), nil
+		case "ctrl+r":
+			return e.redoChange().clampLeft().highlight(), nil
+		}
+	}
 	e, cmd := e.updateKey(key)
-	return e.clampLeft(), cmd
+	switch key.Type {
+	case tea.KeyRunes, tea.KeySpace, tea.KeyTab, tea.KeyBackspace:
+	default:
+		e.closers = nil // the cursor may have left them behind
+	}
+	if key.Paste || e.mode == Normal || e.row != before.row {
+		e.closers = nil
+	}
+	if key.Type != tea.KeyTab && key.Type != tea.KeyBackspace {
+		e.tabs = 0
+	}
+	e = e.recordChange(before, key)
+	return e.clampLeft().highlight(), cmd
 }
 
 func (e VimEditor) updateKey(key tea.KeyMsg) (VimEditor, tea.Cmd) {
@@ -394,7 +490,7 @@ func (e VimEditor) updateKey(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 		e.pending = ""
 		return e.insertText(sanitize(string(key.Runes))), nil
 	}
-	if e.Mode == Insert {
+	if e.mode == Insert {
 		return e.updateInsert(key)
 	}
 	return e.updateNormal(key)
@@ -405,16 +501,24 @@ func (e VimEditor) updateInsert(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 	// ctrl+c leaves insert mode, as it does in vim. It must be handled here so
 	// that typing is never interrupted by the app-level back binding.
 	case tea.KeyEsc, tea.KeyCtrlC:
-		e.Mode = Normal
+		e.mode = Normal
 		e = e.clampCol() // normal mode max col is one less
 	case tea.KeyEnter:
 		e = e.insertNewline()
-	case tea.KeyBackspace, tea.KeyDelete:
-		e = e.backspace()
+	case tea.KeyBackspace:
+		if next, ok := e.deletePair(); ok {
+			return next, nil
+		}
+		e = e.backspaceIndent()
+	case tea.KeyDelete:
+		e = e.deleteForward()
+	case tea.KeyShiftTab:
+		e = e.outdentLine()
 	case tea.KeyTab:
-		for i := 0; i < 4; i++ {
+		for i := 0; i < indentWidth; i++ {
 			e = e.insertRune(' ')
 		}
+		e.tabs++
 	case tea.KeySpace:
 		e = e.insertRune(' ')
 	case tea.KeyLeft:
@@ -442,7 +546,7 @@ func (e VimEditor) updateInsert(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 		e.col = len([]rune(e.currentLine()))
 	case tea.KeyRunes:
 		for _, r := range key.Runes {
-			e = e.insertRune(r)
+			e = e.typeRune(r, len(key.Runes) == 1)
 		}
 	}
 	return e, nil
@@ -472,19 +576,22 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 	switch k {
 	// ── Enter insert mode ─────────────────────────────────────────────────────
 	case "i":
-		e.Mode = Insert
+		e.mode = Insert
 	case "a":
-		e.Mode = Insert
+		e.mode = Insert
 		line := []rune(e.currentLine())
 		if e.col < len(line) {
 			e.col++
 		}
 	case "A":
-		e.Mode = Insert
+		e.mode = Insert
 		e.col = len([]rune(e.currentLine()))
 	case "o":
-		e.Mode = Insert
+		e.mode = Insert
 		indent := leadingSpaces(e.currentLine())
+		if e.opensBlock(e.row, len([]rune(e.currentLine()))) {
+			indent += indentUnit(e.currentLine())
+		}
 		at := e.row + 1
 		newLines := make([]string, 0, len(e.lines)+1)
 		newLines = append(newLines, e.lines[:at]...)
@@ -495,7 +602,7 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 		e.col = len([]rune(indent))
 		e = e.clampScroll()
 	case "O":
-		e.Mode = Insert
+		e.mode = Insert
 		indent := leadingSpaces(e.currentLine())
 		newLines := make([]string, 0, len(e.lines)+1)
 		newLines = append(newLines, e.lines[:e.row]...)
@@ -555,7 +662,7 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 		e = e.clampCol().clampScroll()
 
 	// ── Edit ──────────────────────────────────────────────────────────────────
-	case "x":
+	case "x", "delete":
 		e = e.deleteChar()
 	case "p":
 		e = e.paste(false)
@@ -573,14 +680,23 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 // ── View ──────────────────────────────────────────────────────────────────────
 
 // SetFocused says whether keys are going to the editor. Without them it shows no
-// cursor, so it is plain that typing would not land here.
+// cursor and ignores every key. Losing focus ends insert mode and drops a
+// half-typed command.
 func (e VimEditor) SetFocused(focused bool) VimEditor {
 	e.focused = focused
+	if !focused {
+		e.mode, e.pending = Normal, ""
+		e.closers, e.midStep, e.tabs = nil, false, 0
+		e = e.clampCol()
+	}
 	e.cursorHidden, e.justTyped = false, focused
 	return e
 }
 
 func (e VimEditor) Focused() bool { return e.focused }
+
+// Inserting reports whether keys are being typed into the text.
+func (e VimEditor) Inserting() bool { return e.focused && e.mode == Insert }
 
 // Blink moves the cursor to the other half of its blink, or keeps it solid
 // while active is false.
@@ -647,13 +763,14 @@ func (e VimEditor) View() string {
 	}
 
 	digits := e.gutterWidth() - 2
+	brackets := e.matchingBrackets()
 	rows := make([]string, 0, e.height)
 	for row := e.scroll; row < len(e.lines) && len(rows) < e.height; row++ {
 		style := design.LineNumber
 		if row == e.row {
 			style = design.LineNumberCurrent
 		}
-		rows = append(rows, style.Render(fmt.Sprintf(" %*d ", digits, row+1))+e.renderLine(row))
+		rows = append(rows, style.Render(fmt.Sprintf(" %*d ", digits, row+1))+e.renderLine(row, brackets))
 	}
 	for len(rows) < e.height {
 		rows = append(rows, design.LineNumber.Render(" ~"))
@@ -661,18 +778,28 @@ func (e VimEditor) View() string {
 	return strings.Join(rows, "\n")
 }
 
-func (e VimEditor) renderLine(row int) string {
+func (e VimEditor) renderLine(row int, brackets []position) string {
 	cursor := design.CursorNormal
-	if e.Mode == Insert {
+	if e.mode == Insert {
 		cursor = design.CursorInsert
 	}
-	if !e.focused || e.cursorHidden {
-		cursor = lipgloss.NewStyle()
-	}
+	showCursor := row == e.row && e.focused && !e.cursorHidden
 	runes := []rune(e.lines[row])
 	width := e.textWidth()
+	var kinds []syntax.Kind
+	if row < len(e.kinds) {
+		kinds = e.kinds[row]
+	}
 
-	var sb strings.Builder
+	// Runes of one kind are coloured together, to send the terminal less.
+	var sb, run strings.Builder
+	runKind := syntax.Plain
+	flush := func() {
+		if run.Len() > 0 {
+			sb.WriteString(paint(runKind, run.String()))
+			run.Reset()
+		}
+	}
 	used := 0
 	for i := e.left; i < len(runes); i++ {
 		g, w := glyph(runes[i])
@@ -680,26 +807,65 @@ func (e VimEditor) renderLine(row int) string {
 
 		// Keep a column for the marker, unless the cursor is what needs it.
 		if i < len(runes)-1 && used+w > width-1 && !isCursor || used+w > width {
+			flush()
 			if used < width {
 				sb.WriteString(design.LineNumber.Render("…"))
 			}
 			return sb.String()
 		}
-		if isCursor {
-			g = cursor.Render(g)
-		}
-		sb.WriteString(g)
 		used += w
+		if isCursor && showCursor {
+			flush()
+			sb.WriteString(cursor.Render(g))
+			continue
+		}
+		if slices.Contains(brackets, position{row, i}) {
+			flush()
+			sb.WriteString(design.CodeBracket.Render(g))
+			continue
+		}
+		kind := syntax.Plain
+		if i < len(kinds) {
+			kind = kinds[i]
+		}
+		if kind != runKind {
+			flush()
+			runKind = kind
+		}
+		run.WriteString(g)
 	}
+	flush()
 	if row == e.row && e.col >= len(runes) && used < width {
-		sb.WriteString(cursor.Render(" "))
+		if showCursor {
+			sb.WriteString(cursor.Render(" "))
+		} else {
+			sb.WriteString(" ")
+		}
 	}
 	return sb.String()
 }
 
+func paint(kind syntax.Kind, text string) string {
+	switch kind {
+	case syntax.Keyword:
+		return design.CodeKeyword.Render(text)
+	case syntax.Type:
+		return design.CodeType.Render(text)
+	case syntax.Function:
+		return design.CodeFunction.Render(text)
+	case syntax.String:
+		return design.CodeString.Render(text)
+	case syntax.Constant:
+		return design.CodeConstant.Render(text)
+	case syntax.Comment:
+		return design.CodeComment.Render(text)
+	}
+	return text
+}
+
 // ModeString returns a status-bar string for the current mode.
 func (e VimEditor) ModeString() string {
-	if e.Mode == Insert {
+	if e.mode == Insert {
 		return design.BarInsert.Render(" INSERT ")
 	}
 	return design.BarNormal.Render(" NORMAL ")

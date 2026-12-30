@@ -26,6 +26,13 @@ type Theme struct {
 	Warn lipgloss.Color
 	Bad  lipgloss.Color
 
+	// Code. Anything not listed here is Text, and comments are Dim.
+	Keyword  lipgloss.Color
+	Type     lipgloss.Color
+	Function lipgloss.Color
+	String   lipgloss.Color
+	Constant lipgloss.Color
+
 	// The bar along the bottom.
 	BarBackground lipgloss.Color
 	BarText       lipgloss.Color
@@ -38,6 +45,7 @@ var themes = []Theme{
 		Background: "#120c02", Text: "#ffb000", Bright: "#ffe0a0", Dim: "#b07a10",
 		Accent: "#ff9020", Border: "#8a6010",
 		Good: "#5fe06a", Warn: "#ffe04a", Bad: "#ff6a50",
+		Keyword: "#ff8040", Type: "#70d8c8", Function: "#fff0b8", String: "#a0e060", Constant: "#ff9cb0",
 		BarBackground: "#2a1c04", BarText: "#d09020", BarKey: "#ffe0a0",
 	},
 	{
@@ -45,6 +53,7 @@ var themes = []Theme{
 		Background: "#021006", Text: "#33e866", Bright: "#c8ffd4", Dim: "#22a048",
 		Accent: "#a8ff30", Border: "#1c8038",
 		Good: "#d8ff70", Warn: "#ffb04a", Bad: "#ff7060",
+		Keyword: "#b8ff30", Type: "#58e8f0", Function: "#e8fff0", String: "#ffe070", Constant: "#ffb058",
 		BarBackground: "#06280f", BarText: "#2cc858", BarKey: "#c8ffd4",
 	},
 	{
@@ -52,6 +61,7 @@ var themes = []Theme{
 		Background: "#0000a8", Text: "#e0e0e0", Bright: "#ffffff", Dim: "#a0b0ff",
 		Accent: "#ffff55", Border: "#8898f0",
 		Good: "#55ff55", Warn: "#ffd055", Bad: "#ff9090",
+		Keyword: "#ffffff", Type: "#55ffff", Function: "#ffff55", String: "#55ff55", Constant: "#ffb0ff",
 		BarBackground: "#c0c0c0", BarText: "#000000", BarKey: "#900000",
 	},
 }
@@ -94,6 +104,14 @@ var (
 	BarInsert lipgloss.Style // INSERT mode label
 	BarGood   lipgloss.Style
 	BarBad    lipgloss.Style
+
+	CodeKeyword  lipgloss.Style
+	CodeType     lipgloss.Style
+	CodeFunction lipgloss.Style
+	CodeString   lipgloss.Style
+	CodeConstant lipgloss.Style
+	CodeComment  lipgloss.Style
+	CodeBracket  lipgloss.Style // the bracket at the cursor, and its partner
 
 	CursorNormal      lipgloss.Style
 	CursorInsert      lipgloss.Style
@@ -152,6 +170,14 @@ func Use(id string) {
 	BarInsert = block(t.Good).Bold(true)
 	BarGood = block(t.Good)
 	BarBad = block(t.Bad).Bold(true)
+
+	CodeKeyword = fg(t.Keyword).Bold(true)
+	CodeType = fg(t.Type)
+	CodeFunction = fg(t.Function)
+	CodeString = fg(t.String)
+	CodeConstant = fg(t.Constant)
+	CodeComment = fg(t.Dim)
+	CodeBracket = block(t.Dim).Bold(true)
 
 	CursorNormal = block(t.Text)
 	CursorInsert = block(t.Good)

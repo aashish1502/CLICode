@@ -141,7 +141,7 @@ func TestTheEditorIsEnteredWithEnter(t *testing.T) {
 	selected := press(t, NewProblemScreen(ProblemArgs{Problem: realProblem(t), Width: 80, Height: 24}), "l")
 	code := selected.codeEditor.Value()
 
-	for _, k := range []string{"i", "x", "j", "l", "dd", "p"} {
+	for _, k := range []string{"i", "x", "j", "l", "dd", "p", "tab", "shift+tab"} {
 		s := press(t, selected, k)
 		line, col := s.codeEditor.Cursor()
 		if s.codeEditor.Focused() || s.codeEditor.Value() != code || line != 1 || col != 1 {

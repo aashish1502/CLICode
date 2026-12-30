@@ -197,7 +197,7 @@ func (s ProblemScreen) initViewports() ProblemScreen {
 	s.tests = newTestsTab(s.problem.TestCases, s.testDrafts)
 	s.submissions = viewport.New(0, 0)
 	s.codeEditor = editor.New(0, 0).WithClipboard(s.clipboard)
-	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(s.language))
+	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(s.language)).SetLanguage(s.language)
 
 	s.ready = true
 	return s.resize()
@@ -308,7 +308,7 @@ func (s ProblemScreen) setLanguage(id string) ProblemScreen {
 	}
 	s.langEdits[s.language] = s.codeEditor.Value()
 	s.language = id
-	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(id))
+	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(id)).SetLanguage(id)
 	return s
 }
 
@@ -331,7 +331,7 @@ func (s ProblemScreen) runCmd(cmd string) (ProblemScreen, tea.Cmd) {
 		return s, func() tea.Msg { return NavigateToMenuMsg{} }
 	case "e!":
 		s.langEdits[s.language] = s.savedOrStub(s.language)
-		s.codeEditor = s.codeEditor.SetValue(s.langEdits[s.language])
+		s.codeEditor = s.codeEditor.Replace(s.langEdits[s.language])
 		s.status = "back to starter code"
 		if _, ok := s.savedCode[s.language]; ok {
 			s.status = "back to last save"
@@ -463,7 +463,7 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// ── Editor pane — INSERT mode: all keys go to the vim editor ──────────
-		if s.activePane == editorPane && s.codeEditor.Mode == editor.Insert {
+		if s.codeEditor.Inserting() {
 			var cmd tea.Cmd
 			s.codeEditor, cmd = s.codeEditor.Update(msg)
 			return s, cmd
@@ -741,7 +741,7 @@ func (s ProblemScreen) footerLeft(width int) string {
 		hints = []string{"j/k scroll", "l editor", "q back", "t tests", "tab next tab", "^L language", "m menu"}
 	case !s.codeEditor.Focused():
 		hints = []string{"enter edit", "h problem", ":w save", "t tests", "^L language", "q back", "m menu"}
-	case s.codeEditor.Mode == editor.Insert:
+	case s.codeEditor.Inserting():
 		hints = []string{"esc normal mode"}
 	default:
 		hints = []string{"i insert", ":w save", "^W problem", "t tests", "^L language", "m menu"}

@@ -38,6 +38,8 @@ func TestEveryThemeIsReadable(t *testing.T) {
 		for name, c := range map[string]lipgloss.Color{
 			"text": th.Text, "bright": th.Bright, "dim": th.Dim, "accent": th.Accent,
 			"good": th.Good, "warn": th.Warn, "bad": th.Bad,
+			"keyword": th.Keyword, "type": th.Type, "function": th.Function,
+			"string": th.String, "constant": th.Constant,
 		} {
 			check(name, c, th.Background, 4.5)
 		}

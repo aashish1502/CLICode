@@ -19,6 +19,8 @@ CLICode works entirely offline for now, with a small set of built-in problems. I
 
 - **Problem, tests and code together.** The description, test cases and submissions are tabs beside the editor. Under 80 columns, one pane shows at a time.
 - **Vim-style editor** with line numbers, system clipboard support and sideways scrolling for long lines.
+- **Syntax highlighting** that follows the theme, for Python, C++, Java, Go and most other languages.
+- **Typing help:** automatic indentation, closing brackets and quotes, and the matching bracket highlighted.
 - **Any supported language**, whether or not the problem has starter code for it. Each language keeps its own code.
 - **Searchable problem list** by number, title, difficulty, platform or tag.
 - **Autosave every 10 seconds.** Unsaved code and test case edits come back when you reopen the problem.
@@ -91,6 +93,8 @@ While editing a test case, `Tab` switches between Input and Expected, and `Esc` 
 | `ctrl+d` / `ctrl+u` | Move half a page |
 | `x` / `dd` / `yy` | Delete a character / cut a line / copy a line |
 | `p` / `P` | Paste after / before |
+| `u` / `ctrl+r` | Undo / redo. One insert, or one paste, is one step |
+| `Tab` / `Shift+Tab` | In insert mode: add four spaces / move the line left. `Backspace` takes back a whole tab |
 | `t` | Go to the Tests tab |
 | `ctrl+w` | Go to the left pane |
 | `ctrl+l` | Choose a language |
@@ -102,7 +106,7 @@ While editing a test case, `Tab` switches between Input and Expected, and `Esc` 
 |---------|--------|
 | `:w` | Save |
 | `:wq` / `:x` | Save, and go back if it worked |
-| `:e!` | Discard changes since the last save |
+| `:e!` | Discard changes since the last save. `u` brings them back |
 | `:q` | Menu. Unsaved code is kept as a draft |
 
 ## Saving and drafts
@@ -148,7 +152,7 @@ internal/
 ├── catalog/           The only data source the screens see: database, or built-in problems
 ├── config/            config.json
 ├── design/            Themes, and every colour in the app
-├── editor/            The Vim-style editor
+├── editor/            The Vim-style editor, with highlighting, indentation and brackets
 ├── languages/         Supported languages
 ├── layout/            The frame every screen is drawn in
 ├── loader/            Reads the built-in problems
@@ -157,9 +161,10 @@ internal/
 └── store/             SQLite database and its migrations
 ```
 
-Two rules keep this manageable:
+Three rules keep this manageable:
 
 - **Screens do not touch the database.** They send a message, and the router does the work.
+- **Editing stays in the editor.** Vim and language features live in `internal/editor`, which ignores every key until it is entered.
 - **Migrations are append-only.** Never edit a file in `internal/store/migrations` that has been released; add the next number instead.
 
 ## Planned
@@ -171,7 +176,7 @@ Two rules keep this manageable:
 
 ## Built with
 
-[Bubble Tea](https://github.com/charmbracelet/bubbletea), [Bubbles](https://github.com/charmbracelet/bubbles) and [Lip Gloss](https://github.com/charmbracelet/lipgloss) for the interface, and [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) for storage, which needs no C compiler.
+[Bubble Tea](https://github.com/charmbracelet/bubbletea), [Bubbles](https://github.com/charmbracelet/bubbles) and [Lip Gloss](https://github.com/charmbracelet/lipgloss) for the interface, and [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) for storage, which needs no C compiler. [Chroma](https://github.com/alecthomas/chroma) reads the code for highlighting.
 
 Inspired by terminal-first tools like `lazygit` and `k9s`.
 

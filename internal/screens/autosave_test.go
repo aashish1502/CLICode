@@ -30,7 +30,7 @@ func (c countingDrafts) SaveDrafts(ctx context.Context, id int, d models.Drafts)
 // typeCode types text at the start of the buffer, leaving normal mode.
 func typeCode(t *testing.T, r Router, text string) Router {
 	t.Helper()
-	for _, k := range []string{"i", text, "esc"} {
+	for _, k := range []string{"g", "g", "i", text, "esc"} {
 		r, _ = send(t, r, key(k))
 	}
 	return r
