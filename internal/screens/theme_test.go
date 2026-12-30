@@ -54,7 +54,7 @@ func TestAnUnreadableConfigIsNotOverwritten(t *testing.T) {
 	r := newRouterSharingHome(t)
 	r, _ = send(t, r, NavigateToThemeMsg{})
 	r, _ = send(t, r, SetThemeMsg{ID: "dos"})
-	r, _ = send(t, r, ThemeSavedMsg{Err: r.cfgErr})
+	r, _ = send(t, r, SettingSavedMsg{Err: r.cfgErr})
 
 	if got, _ := os.ReadFile(path); string(got) != broken {
 		t.Errorf("config.json was overwritten with %q", got)

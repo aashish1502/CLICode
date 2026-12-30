@@ -42,7 +42,9 @@ func TestEveryThemeIsReadable(t *testing.T) {
 			"string": th.String, "constant": th.Constant,
 		} {
 			check(name, c, th.Background, 4.5)
+			check(name+" when selected", c, th.Selection, 3)
 		}
+		check("the selection", th.Selection, th.Background, 1.5) // or it cannot be seen
 		check("border", th.Border, th.Background, 3)
 		check("bar text", th.BarText, th.BarBackground, 4.5)
 		check("bar key", th.BarKey, th.BarBackground, 4.5)

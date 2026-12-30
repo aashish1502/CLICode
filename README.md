@@ -21,6 +21,7 @@ CLICode works entirely offline for now, with a small set of built-in problems. I
 - **Vim-style editor** with line numbers, system clipboard support and sideways scrolling for long lines.
 - **Syntax highlighting** that follows the theme, for Python, C++, Java, Go and most other languages.
 - **Typing help:** automatic indentation, closing brackets and quotes, and the matching bracket highlighted.
+- **Word completion** from your own code, or from keywords and the standard library too, as you type or on `ctrl+n`.
 - **Any supported language**, whether or not the problem has starter code for it. Each language keeps its own code.
 - **Searchable problem list** by number, title, difficulty, platform or tag.
 - **Autosave every 10 seconds.** Unsaved code and test case edits come back when you reopen the problem.
@@ -44,7 +45,11 @@ During development, use `go run .` and `go test ./...`.
 
 The bar along the bottom always shows the main keys for where you are.
 
-**`ctrl+q` quits from anywhere.** `ctrl+c` goes back one screen, or leaves insert mode.
+**`ctrl+q` quits from anywhere.** `ctrl+c` goes back one screen, or leaves insert mode. With text selected, it copies.
+
+**The mouse wheel** scrolls the problem list, or the pane under the pointer. The editor scrolls once you have entered it.
+
+**Drag to copy.** On a problem, dragging selects text in one pane only, and letting go copies it. Code is copied without line numbers. For the terminal's own selection, which runs across both panes, hold `Fn` in macOS Terminal, `Option` in iTerm2 and VS Code, or `Shift` in most others.
 
 ### Menu and settings
 
@@ -87,11 +92,17 @@ While editing a test case, `Tab` switches between Input and Expected, and `Esc` 
 
 | Key | Action |
 |-----|--------|
-| `i` `a` `A` `o` `O` | Enter insert mode |
+| `i` `I` `a` `A` `o` `O` | Enter insert mode |
 | `Esc` | Back to normal mode |
-| `h` `j` `k` `l`, `w` `b`, `0` `$`, `gg` `G` | Move |
+| `h` `j` `k` `l`, `w` `b` `e`, `0` `^` `$`, `gg` `G` | Move |
 | `ctrl+d` / `ctrl+u` | Move half a page |
-| `x` / `dd` / `yy` | Delete a character / cut a line / copy a line |
+| `x` / `X` | Delete the character under / before the cursor |
+| `r` + character | Replace the character under the cursor |
+| `dd` / `yy` / `cc` | Cut / copy / rewrite a line |
+| `d` `y` `c` + `w` `e` `b` `0` `^` `$` | Cut / copy / rewrite part of a line, such as `dw` or `c$` |
+| `D` / `C` / `s` | Cut to the end of the line / rewrite to the end / rewrite a character |
+| `J` | Join the next line onto this one |
+| `>>` / `<<` | Move the line right / left |
 | `p` / `P` | Paste after / before |
 | `u` / `ctrl+r` | Undo / redo. One insert, or one paste, is one step |
 | `Tab` / `Shift+Tab` | In insert mode: add four spaces / move the line left. `Backspace` takes back a whole tab |
@@ -100,7 +111,9 @@ While editing a test case, `Tab` switches between Input and Expected, and `Esc` 
 | `ctrl+l` | Choose a language |
 | `m` | Menu |
 
-`dd`, `yy`, `p` and `P` use the system clipboard when there is one. Your terminal's own paste works in both modes.
+In insert mode, `ctrl+w` deletes the word before the cursor. While suggestions are showing, `Tab` accepts one and `ctrl+n` / `ctrl+p` choose another; `ctrl+n` also asks for them. `Enter` is always a new line.
+
+Cut, copy and paste use the system clipboard when there is one. `c`, `s` and `x` leave it alone, so you can replace a word and still paste what you copied. Your terminal's own paste works in both modes.
 
 | Command | Action |
 |---------|--------|
@@ -113,6 +126,8 @@ While editing a test case, `Tab` switches between Input and Expected, and `Esc` 
 
 `:w` saves your solution. Autosave stores a separate draft and never changes what you last saved, so `● UNSAVED` means the editor differs from your last `:w`.
 
+A problem reopens where you left it: same language, cursor and scroll position.
+
 Drafts are also stored when you leave a problem or quit. If they cannot be stored, CLICode warns you before quitting. A crash can lose up to the last 10 seconds of typing.
 
 ## Files
@@ -121,13 +136,12 @@ Everything is kept in `~/.clicode/`:
 
 | File | Contents |
 |------|----------|
-| `clicode.db` | SQLite database: problems, solutions, drafts and progress |
+| `clicode.db` | SQLite database: problems, solutions, drafts, cursor positions and progress |
 | `config.json` | Settings |
+| `clicode.log` | Errors |
 | `art/current.txt` | Optional. Your own art for the splash screen |
 
 If the database cannot be opened, CLICode still runs from its built-in problems, but nothing is saved.
-
-Errors are logged to `clicode.log` in the directory you start CLICode from.
 
 ### config.json
 
@@ -135,11 +149,15 @@ Errors are logged to `clicode.log` in the directory you start CLICode from.
 {
   "defaultLanguage": "python",
   "theme": "amber",
+  "completion": "",
+  "completionWords": "",
   "languages": ["python", "cpp", "java", "go"]
 }
 ```
 
 - `theme` is `amber`, `green` or `dos`. You can also change it in Settings › Theme.
+- `completion` is `key` to suggest words only on `ctrl+n`, or `off`. Left empty, suggestions appear as you type.
+- `completionWords` is `all` to include keywords and the standard library. Left empty, only names from your code are suggested. You can also change both in Settings › Completion.
 - `languages` is what the language picker offers. Leave it out for the four above.
 - `authToken` also appears in this file. It is not used yet.
 
@@ -152,7 +170,7 @@ internal/
 ├── catalog/           The only data source the screens see: database, or built-in problems
 ├── config/            config.json
 ├── design/            Themes, and every colour in the app
-├── editor/            The Vim-style editor, with highlighting, indentation and brackets
+├── editor/            The Vim-style editor, with highlighting, completion, indentation and brackets
 ├── languages/         Supported languages
 ├── layout/            The frame every screen is drawn in
 ├── loader/            Reads the built-in problems

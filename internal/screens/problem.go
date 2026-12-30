@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -51,7 +52,8 @@ type ProblemScreen struct {
 	// unsaved when the two differ.
 	langEdits   map[string]string
 	savedCode   map[string]string
-	testDrafts  map[int]models.TestCase // restored edits, until the tab exists
+	places      map[string]models.Position // where the user was, by language; see positions
+	testDrafts  map[int]models.TestCase    // restored edits, until the tab exists
 	autosavedAt time.Time
 	autosaveErr error
 
@@ -84,7 +86,15 @@ type ProblemScreen struct {
 	// picker is the modal language list, opened with ctrl+l.
 	picker languagePicker
 
-	clipboard editor.Clipboard
+	clipboard  editor.Clipboard
+	completion editor.Completion
+
+	// selected is the text picked out with the mouse in the left pane.
+	// selecting is on while the button is down, and selectingCode says which
+	// pane it went down in.
+	selected      textSelection
+	selecting     bool
+	selectingCode bool
 }
 
 // ProblemArgs is everything the router hands a problem screen.
@@ -115,12 +125,19 @@ type ProblemArgs struct {
 	// Drafts is work left unsaved last time. It takes precedence over Saved.
 	Drafts models.Drafts
 
+	// Positions is where the user was in each language last time.
+	Positions map[string]models.Position
+
 	// Writable is false when the catalog has no database behind it, so ":w"
 	// can say so rather than appearing to work.
 	Writable bool
 
-	// Clipboard is what yy, dd and p use. Nil keeps yanks inside the editor.
+	// Clipboard is what yy, dd, p and the mouse use. Nil keeps yanks inside the
+	// editor.
 	Clipboard editor.Clipboard
+
+	// Completion says when the editor suggests words, and which.
+	Completion editor.Completion
 }
 
 func NewProblemScreen(a ProblemArgs) ProblemScreen {
@@ -128,6 +145,7 @@ func NewProblemScreen(a ProblemArgs) ProblemScreen {
 		activePane: problemPane,
 		langEdits:  make(map[string]string),
 		savedCode:  make(map[string]string),
+		places:     make(map[string]models.Position),
 		testDrafts: a.Drafts.Tests,
 		width:      a.Width,
 		height:     a.Height,
@@ -136,6 +154,7 @@ func NewProblemScreen(a ProblemArgs) ProblemScreen {
 		supported:  a.Supported,
 		writable:   a.Writable,
 		clipboard:  a.Clipboard,
+		completion: a.Completion,
 	}
 	for lang, code := range a.Saved {
 		s.savedCode[lang] = editor.NormalizeNewlines(code)
@@ -144,6 +163,7 @@ func NewProblemScreen(a ProblemArgs) ProblemScreen {
 	for lang, code := range a.Drafts.Code {
 		s.langEdits[lang] = editor.NormalizeNewlines(code)
 	}
+	maps.Copy(s.places, a.Positions)
 	s.language = s.initialLanguage(a.Language)
 
 	if a.Width > 0 && a.Height > 0 && a.Err == nil && a.Problem != nil {
@@ -196,11 +216,13 @@ func (s ProblemScreen) initViewports() ProblemScreen {
 	s.problemDescription = viewport.New(0, 0)
 	s.tests = newTestsTab(s.problem.TestCases, s.testDrafts)
 	s.submissions = viewport.New(0, 0)
-	s.codeEditor = editor.New(0, 0).WithClipboard(s.clipboard)
+	s.codeEditor = editor.New(0, 0).WithClipboard(s.clipboard).SetCompletion(s.completion)
 	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(s.language)).SetLanguage(s.language)
 
 	s.ready = true
-	return s.resize()
+	s = s.resize()
+	s.codeEditor = s.codeEditor.SetPosition(s.places[s.language])
+	return s
 }
 
 // resize fits both panes to the terminal, rewrapping the description.
@@ -300,6 +322,15 @@ func (s ProblemScreen) savedLanguages() []string {
 	return ids
 }
 
+// positions is where the user is in every language they have been in.
+func (s ProblemScreen) positions() map[string]models.Position {
+	out := maps.Clone(s.places)
+	if s.ready {
+		out[s.language] = s.codeEditor.Position()
+	}
+	return out
+}
+
 // setLanguage swaps the buffer to another language, stashing the current one's
 // edits first so switching away and back does not lose work.
 func (s ProblemScreen) setLanguage(id string) ProblemScreen {
@@ -307,8 +338,9 @@ func (s ProblemScreen) setLanguage(id string) ProblemScreen {
 		return s
 	}
 	s.langEdits[s.language] = s.codeEditor.Value()
+	s.places[s.language] = s.codeEditor.Position()
 	s.language = id
-	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(id)).SetLanguage(id)
+	s.codeEditor = s.codeEditor.SetValue(s.stubForLang(id)).SetLanguage(id).SetPosition(s.places[id])
 	return s
 }
 
@@ -382,6 +414,7 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.width = msg.Width
 		s.height = msg.Height
+		s = s.clearSelection() // the text is about to be wrapped again
 
 		if !s.ready && s.err == nil && s.problem != nil {
 			s = s.initViewports()
@@ -394,6 +427,11 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case autosavedMsg:
 		s.autosavedAt, s.autosaveErr = msg.At, msg.Err
+		return s, nil
+
+	case SetCompletionMsg:
+		s.completion = msg.Value
+		s.codeEditor = s.codeEditor.SetCompletion(msg.Value)
 		return s, nil
 
 	case cursorBlinkMsg:
@@ -414,11 +452,27 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return s, nil
 
+	case tea.MouseMsg:
+		switch lines := wheel(msg); {
+		case !s.ready || s.picker.open:
+			return s, nil
+		case lines != 0:
+			return s.scrollPane(s.overEditor(msg.X), lines), nil
+		}
+		return s.selectWith(msg), nil
+
 	case tea.KeyMsg:
 		// A keypress means the user has moved on; the previous result has been
 		// read or is no longer relevant.
 		s.status = ""
 		s.leaveAfterSave = false
+
+		// With text selected ctrl+c copies, as people expect. It would otherwise
+		// leave the screen.
+		if msg.String() == "ctrl+c" && s.selection() != "" {
+			return s.copySelection(), nil
+		}
+		s = s.clearSelection()
 
 		// ── Language picker — modal, swallows every key while open ────────────
 		if s.picker.open {
@@ -462,8 +516,9 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, cmd
 		}
 
-		// ── Editor pane — INSERT mode: all keys go to the vim editor ──────────
-		if s.codeEditor.Inserting() {
+		// ── Editor pane — inserting, or halfway through a command ─────────────
+		// Every key goes to the editor.
+		if s.codeEditor.Inserting() || s.codeEditor.Pending() != "" {
 			var cmd tea.Cmd
 			s.codeEditor, cmd = s.codeEditor.Update(msg)
 			return s, cmd
@@ -581,6 +636,24 @@ func (s ProblemScreen) updateTab(msg tea.KeyMsg) (ProblemScreen, tea.Cmd) {
 	return s, cmd
 }
 
+// scrollPane scrolls the editor or the left pane, whichever one is active. The
+// editor has to have been entered first, as with keys.
+func (s ProblemScreen) scrollPane(code bool, lines int) ProblemScreen {
+	switch {
+	case code:
+		s.codeEditor = s.codeEditor.Scroll(lines)
+	case s.tab == testsTabID:
+		if !s.tests.editing {
+			s.tests = s.tests.scrollTo(s.tests.top + lines)
+		}
+	case s.tab == submissionsTab:
+		s.submissions.SetYOffset(s.submissions.YOffset + lines)
+	default:
+		s.problemDescription.SetYOffset(s.problemDescription.YOffset + lines)
+	}
+	return s
+}
+
 // leaveEditor returns to the left pane. Coming back takes enter again.
 func (s ProblemScreen) leaveEditor() ProblemScreen {
 	s.activePane = problemPane
@@ -658,6 +731,10 @@ func (s ProblemScreen) body() string {
 	default:
 		problem.Body, problem.Note = s.problemDescription.View(), scrollNote(s.problemDescription)
 	}
+	if s.selected.on {
+		_, top := s.leftText()
+		problem.Body = s.selected.highlight(problem.Body, top)
+	}
 
 	line, col := s.codeEditor.Cursor()
 	code := layout.Pane{
@@ -725,7 +802,7 @@ func (s ProblemScreen) footerLeft(width int) string {
 
 	mode := " "
 	if s.codeEditor.Focused() {
-		mode += s.codeEditor.ModeString() + "   "
+		mode += s.codeEditor.ModeString() + " " + design.BarKey.Render(fmt.Sprintf("%-2s", s.codeEditor.Pending()))
 	}
 	if s.status != "" {
 		return mode + s.status
@@ -743,6 +820,11 @@ func (s ProblemScreen) footerLeft(width int) string {
 		hints = []string{"enter edit", "h problem", ":w save", "t tests", "^L language", "q back", "m menu"}
 	case s.codeEditor.Inserting():
 		hints = []string{"esc normal mode"}
+		if s.codeEditor.Suggesting() {
+			hints = []string{"tab accept", "^N next", "^P previous", "esc normal mode"}
+		} else if s.codeEditor.CanSuggest() {
+			hints = append(hints, "^N suggest")
+		}
 	default:
 		hints = []string{"i insert", ":w save", "^W problem", "t tests", "^L language", "m menu"}
 	}

@@ -8,8 +8,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// ThemeScreen, under Settings, picks the theme. Moving the cursor applies and saves it at
-// once, so the screen itself is the preview.
+// ThemeScreen, under Settings, picks the theme. Moving the cursor applies and
+// saves it at once, so the screen itself is the preview.
 type ThemeScreen struct {
 	themes []design.Theme
 	cursor int
@@ -37,7 +37,7 @@ func (s ThemeScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.width = msg.Width
 		s.height = msg.Height
 
-	case ThemeSavedMsg:
+	case SettingSavedMsg:
 		s.err = msg.Err
 
 	case tea.KeyMsg:

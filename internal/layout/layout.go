@@ -77,18 +77,27 @@ func Dialog(p Pane, w, h, bodyW, bodyH int) string {
 	return Fit(lipgloss.Place(max(0, bodyW), max(0, bodyH), lipgloss.Center, lipgloss.Center, p.Render(w, h)), bodyW, bodyH)
 }
 
-// Screen stacks a one-row header, a body and a one-row footer into exactly w by
-// h. BodyHeight is the height body has to fill.
+// Screen stacks a header, a body and a one-row footer into exactly w by h.
+// BodyHeight is the height body has to fill.
 func Screen(header, body, footer string, w, h int) string {
 	return Fit(strings.Join([]string{
-		Fit(header, w, 1),
+		Fit(header, w, HeaderHeight(h)),
 		Fit(body, w, max(1, BodyHeight(h))),
 		design.PaintBar(Fit(footer, w, 1)),
 	}, "\n"), w, h)
 }
 
 // BodyHeight is what is left of h once the header and footer are drawn.
-func BodyHeight(h int) int { return h - 2 }
+func BodyHeight(h int) int { return h - HeaderHeight(h) - 1 }
+
+// HeaderHeight is the header's one row of text and a blank one below it. A short
+// terminal needs that row more for the body.
+func HeaderHeight(h int) int {
+	if h < 16 {
+		return 1
+	}
+	return 2
+}
 
 // Pane is a bordered box with labels set into its border.
 type Pane struct {

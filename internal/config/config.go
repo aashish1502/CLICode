@@ -13,6 +13,12 @@ type Config struct {
 	// Theme is a design.Theme id. An unknown or empty one gets the default.
 	Theme string `json:"theme"`
 
+	// Completion is when the editor suggests words, an editor.When, and
+	// CompletionWords which ones, an editor.Words. Unknown values, and empty
+	// ones, get the default.
+	Completion      string `json:"completion"`
+	CompletionWords string `json:"completionWords"`
+
 	// Languages is the set the editor lets you write in, by canonical id
 	// ("python", "kotlin"). It is a property of the judge, not of any one
 	// problem, so it is deliberately independent of which languages ship
@@ -69,4 +75,17 @@ func Save(c Config) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(d, "config.json"), data, 0600)
+}
+
+// OpenLog opens clicode.log, beside the config file. Problems with the app are
+// written there because the screen is taken.
+func OpenLog() (*os.File, error) {
+	d, err := dir()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(d, 0700); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(filepath.Join(d, "clicode.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 }

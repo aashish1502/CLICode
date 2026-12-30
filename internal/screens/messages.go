@@ -1,6 +1,10 @@
 package screens
 
-import "time"
+import (
+	"time"
+
+	"github.com/aashish1502/clicode/internal/editor"
+)
 
 // NavigateToProblemMsg tells the router to load and display a specific problem.
 type NavigateToProblemMsg struct{ ProblemID int }
@@ -19,6 +23,9 @@ type NavigateToSettingsMsg struct{}
 
 // NavigateToThemeMsg shows the theme section of settings.
 type NavigateToThemeMsg struct{}
+
+// NavigateToCompletionMsg shows the completion section of settings.
+type NavigateToCompletionMsg struct{}
 
 // SaveSolutionMsg asks the router to persist an editor buffer. Screens do no
 // I/O of their own -- ":w" emits this and the router does the writing, the same
@@ -42,8 +49,12 @@ type SolutionSavedMsg struct {
 // SetThemeMsg asks the router to switch theme and remember the choice.
 type SetThemeMsg struct{ ID string }
 
-// ThemeSavedMsg reports whether that choice was written to config.json.
-type ThemeSavedMsg struct{ Err error }
+// SetCompletionMsg does the same for how the editor suggests words. The router
+// passes it on, so problems already open follow.
+type SetCompletionMsg struct{ Value editor.Completion }
+
+// SettingSavedMsg reports whether a choice was written to config.json.
+type SettingSavedMsg struct{ Err error }
 
 // cursorBlinkMsg arrives about twice a second for the visible screen to blink
 // its cursor on.

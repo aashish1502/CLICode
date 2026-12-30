@@ -39,6 +39,8 @@ type Store interface {
 	LastLanguage(ctx context.Context, problemID int) (string, error)
 	MarkOpened(ctx context.Context, problemID int, language string) error
 	LastOpened(ctx context.Context) (int, error)
+	Positions(ctx context.Context, problemID int) (map[string]models.Position, error)
+	SavePositions(ctx context.Context, problemID int, positions map[string]models.Position) error
 
 	// Unsaved work.
 	StartRun(ctx context.Context, pid int) (int64, error)

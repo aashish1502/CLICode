@@ -48,6 +48,11 @@ type Catalog interface {
 	LastOpened(ctx context.Context) (int, error)
 	MarkOpened(ctx context.Context, problemID int, language string) error
 
+	// Positions is where the user was in each buffer of a problem, by language.
+	// SavePositions leaves languages it is not given as they were.
+	Positions(ctx context.Context, problemID int) (map[string]models.Position, error)
+	SavePositions(ctx context.Context, problemID int, positions map[string]models.Position) error
+
 	// Writable reports whether saving actually persists. False on the seed
 	// fallback, so the UI can say so instead of silently dropping writes.
 	Writable() bool
@@ -130,6 +135,14 @@ func (l *local) LastOpened(ctx context.Context) (int, error) {
 	return l.db.LastOpened(ctx)
 }
 
+func (l *local) Positions(ctx context.Context, problemID int) (map[string]models.Position, error) {
+	return l.db.Positions(ctx, problemID)
+}
+
+func (l *local) SavePositions(ctx context.Context, problemID int, positions map[string]models.Position) error {
+	return l.db.SavePositions(ctx, problemID, positions)
+}
+
 func (l *local) MarkOpened(ctx context.Context, problemID int, language string) error {
 	return l.db.MarkOpened(ctx, problemID, language)
 }
@@ -172,6 +185,14 @@ func (seedOnly) LastLanguage(context.Context, int) (string, error) { return "", 
 func (seedOnly) LastOpened(context.Context) (int, error) { return 0, nil }
 
 func (seedOnly) MarkOpened(context.Context, int, string) error { return nil }
+
+func (seedOnly) Positions(context.Context, int) (map[string]models.Position, error) {
+	return nil, nil
+}
+
+func (seedOnly) SavePositions(context.Context, int, map[string]models.Position) error {
+	return ErrReadOnly
+}
 
 func (seedOnly) Writable() bool { return false }
 

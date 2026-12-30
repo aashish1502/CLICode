@@ -27,6 +27,7 @@ const (
 	problemScreenID
 	settingsScreenID
 	themeScreenID
+	completionScreenID
 	recoveryScreenID
 )
 
@@ -76,10 +77,12 @@ type Router struct {
 // autosaveInterval is the most work an unexpected exit can lose.
 const autosaveInterval = 10 * time.Second
 
-// storedWork is the unsaved work and language the database has for a problem.
+// storedWork is the unsaved work, language and positions the database has for a
+// problem.
 type storedWork struct {
-	drafts   models.Drafts
-	language string
+	drafts    models.Drafts
+	language  string
+	positions map[string]models.Position
 }
 
 // problemKey identifies the screen for one problem.
@@ -220,6 +223,8 @@ func (r Router) autosave() {
 		r.stack.deliverAll(autosavedMsg{At: time.Now(), Err: failed})
 	}
 
+	r.savePositions(ctx)
+
 	// Come back in the language being worked in, saved or not. Only the visible
 	// problem: recording the others would make them the last one opened.
 	if p, ok := r.visibleProblem(); ok && p.language != r.stored[p.problem.ID].language {
@@ -230,6 +235,30 @@ func (r Router) autosave() {
 		last := r.stored[p.problem.ID]
 		last.language = p.language
 		r.stored[p.problem.ID] = last
+	}
+}
+
+// savePositions records where the cursor is in every open problem. Nothing the
+// user wrote depends on it, so a failure is only logged.
+func (r Router) savePositions(ctx context.Context) {
+	for _, p := range r.stack.problems() {
+		id := p.problem.ID
+		last := r.stored[id]
+		moved := map[string]models.Position{}
+		for language, position := range p.positions() {
+			if position != last.positions[language] {
+				moved[language] = position
+			}
+		}
+		if len(moved) == 0 {
+			continue
+		}
+		if err := r.data.SavePositions(ctx, id, moved); err != nil {
+			log.Printf("could not record the cursor position: %v", err)
+			continue
+		}
+		last.positions = p.positions()
+		r.stored[id] = last
 	}
 }
 
@@ -244,6 +273,20 @@ func (r Router) visibleProblem() (ProblemScreen, bool) {
 func (r Router) Shutdown() error {
 	r.autosave()
 	return r.data.EndRun(context.Background())
+}
+
+// saveConfig writes the settings and reports how that went. A config file that
+// could not be read is left alone: saving would replace whatever is in it with
+// defaults.
+func (r Router) saveConfig() tea.Cmd {
+	err := r.cfgErr
+	if err == nil {
+		err = config.Save(r.cfg)
+	}
+	if err != nil {
+		log.Printf("could not save settings: %v", err)
+	}
+	return func() tea.Msg { return SettingSavedMsg{Err: err} }
 }
 
 // cursorBlink schedules the next blink. The router keeps the only timer, so
@@ -270,6 +313,11 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// works if a screen stops responding to everything else.
 		if m.String() == "ctrl+q" {
 			return r.requestQuit()
+		}
+
+	case tea.MouseMsg:
+		if len(r.losing) > 0 {
+			return r, nil // the quit prompt covers what would scroll
 		}
 
 	case RequestQuitMsg:
@@ -348,30 +396,42 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				log.Printf("could not read drafts for problem %d: %v", id, derr)
 			}
 
+			positions, perr := r.data.Positions(ctx, id)
+			if perr != nil {
+				log.Printf("could not read positions for problem %d: %v", id, perr)
+			}
+
 			screen := NewProblemScreen(ProblemArgs{
-				Problem:   problem,
-				Err:       err,
-				Width:     r.width,
-				Height:    r.height,
-				Language:  language,
-				Supported: r.supported,
-				Saved:     saved,
-				Drafts:    drafts,
-				Writable:  r.data.Writable(),
-				Clipboard: editor.SystemClipboard{},
+				Completion: editor.ParseCompletion(r.cfg.Completion, r.cfg.CompletionWords),
+				Problem:    problem,
+				Err:        err,
+				Width:      r.width,
+				Height:     r.height,
+				Language:   language,
+				Supported:  r.supported,
+				Saved:      saved,
+				Drafts:     drafts,
+				Positions:  positions,
+				Writable:   r.data.Writable(),
+				Clipboard:  editor.SystemClipboard{},
 			})
-			r.stored[id] = storedWork{drafts: drafts, language: screen.language}
+			r.stored[id] = storedWork{drafts: drafts, language: screen.language, positions: positions}
 			return screen
 		})
 
 	case NavigateToSettingsMsg:
 		return r.navigate(Key{ID: settingsScreenID}, Single, func() tea.Model {
-			return NewSettingsScreen(r.width, r.height)
+			return NewSettingsScreen(editor.ParseCompletion(r.cfg.Completion, r.cfg.CompletionWords), r.width, r.height)
 		})
 
 	case NavigateToThemeMsg:
 		return r.navigate(Key{ID: themeScreenID}, Single, func() tea.Model {
 			return NewThemeScreen(r.width, r.height)
+		})
+
+	case NavigateToCompletionMsg:
+		return r.navigate(Key{ID: completionScreenID}, Single, func() tea.Model {
+			return NewCompletionScreen(editor.ParseCompletion(r.cfg.Completion, r.cfg.CompletionWords), r.width, r.height)
 		})
 
 	case autosaveTickMsg:
@@ -400,17 +460,13 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Panes keep text that is already coloured. A resize makes every screen
 		// on the stack redraw it, and cached ones get one when they return.
 		cmd := r.stack.broadcast(tea.WindowSizeMsg{Width: r.width, Height: r.height})
+		return r, tea.Batch(cmd, r.saveConfig())
 
-		// A config file that could not be read is left alone: saving would
-		// replace whatever is in it with defaults.
-		err := r.cfgErr
-		if err == nil {
-			err = config.Save(r.cfg)
-		}
-		if err != nil {
-			log.Printf("could not save the theme: %v", err)
-		}
-		return r, tea.Batch(cmd, func() tea.Msg { return ThemeSavedMsg{Err: err} })
+	case SetCompletionMsg:
+		r.cfg.Completion = string(m.Value.When)
+		r.cfg.CompletionWords = string(m.Value.Words)
+		r.stack.deliverAll(m)
+		return r, r.saveConfig()
 
 	case SaveSolutionMsg:
 		// Screens stay pure: ":w" asks, the router writes, and the outcome
@@ -468,7 +524,7 @@ func (r Router) View() string {
 	} else {
 		view = m.View()
 	}
-	return design.PaintScreen(layout.Fit(view, r.width, r.height))
+	return design.PaintWindow(design.PaintScreen(layout.Fit(view, r.width, r.height)))
 }
 
 // navigate pushes a screen and brings it up to date before it is drawn.

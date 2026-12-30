@@ -26,6 +26,8 @@ type Theme struct {
 	Warn lipgloss.Color
 	Bad  lipgloss.Color
 
+	Selection lipgloss.Color // behind text selected with the mouse: Background, a quarter of the way to Text
+
 	// Code. Anything not listed here is Text, and comments are Dim.
 	Keyword  lipgloss.Color
 	Type     lipgloss.Color
@@ -44,7 +46,7 @@ var themes = []Theme{
 		ID: "amber", Name: "Amber CRT",
 		Background: "#120c02", Text: "#ffb000", Bright: "#ffe0a0", Dim: "#b07a10",
 		Accent: "#ff9020", Border: "#8a6010",
-		Good: "#5fe06a", Warn: "#ffe04a", Bad: "#ff6a50",
+		Good: "#5fe06a", Warn: "#ffe04a", Bad: "#ff6a50", Selection: "#4d3502",
 		Keyword: "#ff8040", Type: "#70d8c8", Function: "#fff0b8", String: "#a0e060", Constant: "#ff9cb0",
 		BarBackground: "#2a1c04", BarText: "#d09020", BarKey: "#ffe0a0",
 	},
@@ -52,7 +54,7 @@ var themes = []Theme{
 		ID: "green", Name: "Green phosphor",
 		Background: "#021006", Text: "#33e866", Bright: "#c8ffd4", Dim: "#22a048",
 		Accent: "#a8ff30", Border: "#1c8038",
-		Good: "#d8ff70", Warn: "#ffb04a", Bad: "#ff7060",
+		Good: "#d8ff70", Warn: "#ffb04a", Bad: "#ff7060", Selection: "#0e461e",
 		Keyword: "#b8ff30", Type: "#58e8f0", Function: "#e8fff0", String: "#ffe070", Constant: "#ffb058",
 		BarBackground: "#06280f", BarText: "#2cc858", BarKey: "#c8ffd4",
 	},
@@ -60,7 +62,7 @@ var themes = []Theme{
 		ID: "dos", Name: "DOS blue",
 		Background: "#0000a8", Text: "#e0e0e0", Bright: "#ffffff", Dim: "#a0b0ff",
 		Accent: "#ffff55", Border: "#8898f0",
-		Good: "#55ff55", Warn: "#ffd055", Bad: "#ff9090",
+		Good: "#55ff55", Warn: "#ffd055", Bad: "#ff9090", Selection: "#3838b6",
 		Keyword: "#ffffff", Type: "#55ffff", Function: "#ffff55", String: "#55ff55", Constant: "#ffb0ff",
 		BarBackground: "#c0c0c0", BarText: "#000000", BarKey: "#900000",
 	},
@@ -111,6 +113,7 @@ var (
 	CodeString   lipgloss.Style
 	CodeConstant lipgloss.Style
 	CodeComment  lipgloss.Style
+	MenuSelected lipgloss.Style // in a list drawn over the code
 	CodeBracket  lipgloss.Style // the bracket at the cursor, and its partner
 
 	CursorNormal      lipgloss.Style
@@ -118,7 +121,8 @@ var (
 	LineNumber        lipgloss.Style
 	LineNumberCurrent lipgloss.Style
 
-	screen lipgloss.Style
+	screen   lipgloss.Style
+	selected lipgloss.Style
 )
 
 func init() { Use("") }
@@ -178,6 +182,8 @@ func Use(id string) {
 	CodeConstant = fg(t.Constant)
 	CodeComment = fg(t.Dim)
 	CodeBracket = block(t.Dim).Bold(true)
+	MenuSelected = block(t.Accent).Bold(true)
+	selected = lipgloss.NewStyle().Background(t.Selection)
 
 	CursorNormal = block(t.Text)
 	CursorInsert = block(t.Good)
@@ -190,6 +196,9 @@ func PaintScreen(view string) string { return paint(view, screen) }
 
 // PaintBar does the same for the bottom bar.
 func PaintBar(line string) string { return paint(line, Bar) }
+
+// PaintSelected puts the selection's colour behind text, which keeps its own.
+func PaintSelected(text string) string { return paint(text, selected) }
 
 // paint makes base the colour of everything not already coloured. A styled piece
 // of text ends by resetting all colours, background included, so base has to be

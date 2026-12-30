@@ -162,3 +162,21 @@ func TestTheEditorIsEnteredWithEnter(t *testing.T) {
 		t.Error("coming back should only select the editor")
 	}
 }
+
+// The screen has keys of its own in normal mode. They must not cut a command
+// short.
+func TestTheEditorFinishesItsCommandsFirst(t *testing.T) {
+	entered := press(t, press(t, NewProblemScreen(ProblemArgs{Problem: realProblem(t), Width: 80, Height: 24}), "l"), "enter")
+	for _, k := range []string{"t", "m", ":"} {
+		s := press(t, press(t, entered, "r"), k)
+		if !strings.HasPrefix(s.codeEditor.Value(), k) || !s.codeEditor.Focused() || s.cmdMode {
+			t.Errorf("r%s gave %.10q", k, s.codeEditor.Value())
+		}
+	}
+	if s := press(t, press(t, entered, "d"), "ctrl+w"); !s.codeEditor.Focused() {
+		t.Error("d then ctrl+w left the editor instead of cancelling d")
+	}
+	if s := press(t, entered, "d"); !strings.Contains(s.View(), "NORMAL  d") {
+		t.Error("nothing shows that d is waiting")
+	}
+}

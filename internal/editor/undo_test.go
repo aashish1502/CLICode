@@ -11,7 +11,7 @@ import (
 func do(e VimEditor, keys ...string) VimEditor {
 	named := map[string]tea.KeyType{
 		"esc": tea.KeyEsc, "enter": tea.KeyEnter, "backspace": tea.KeyBackspace, "delete": tea.KeyDelete,
-		"tab": tea.KeyTab, "shift+tab": tea.KeyShiftTab, "ctrl+r": tea.KeyCtrlR,
+		"tab": tea.KeyTab, "shift+tab": tea.KeyShiftTab, "ctrl+r": tea.KeyCtrlR, "ctrl+w": tea.KeyCtrlW,
 		"left": tea.KeyLeft, "right": tea.KeyRight, "end": tea.KeyEnd,
 	}
 	for _, k := range keys {

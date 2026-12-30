@@ -18,6 +18,7 @@ import (
 
 	"github.com/aashish1502/clicode/internal/design"
 	"github.com/aashish1502/clicode/internal/editor/internal/syntax"
+	"github.com/aashish1502/clicode/internal/models"
 )
 
 // Mode represents the current Vim editing mode.
@@ -40,7 +41,9 @@ type VimEditor struct {
 	width   int
 	mode    Mode
 	yank    string // line yank buffer
-	pending string // buffered first key of a two-key sequence (dd, yy, gg)
+	pending string // first key of a two-key command (dd, cw, r)
+
+	selected selection // with the mouse
 
 	focused      bool // keys are going to the editor, so it shows a cursor
 	cursorHidden bool // in the dark half of a blink
@@ -55,6 +58,12 @@ type VimEditor struct {
 	// closers are the closing brackets and quotes that were added for the user
 	// and are still to the right of the cursor, innermost last.
 	closers []rune
+
+	// suggestions complete the word being typed, best first. suggestion is the
+	// one Tab accepts.
+	completion  Completion
+	suggestions []string
+	suggestion  int
 
 	// tabs counts the Tab presses just before the cursor, so Backspace can take
 	// each back whole.
@@ -127,7 +136,7 @@ func (e VimEditor) SetValue(content string) VimEditor {
 	e.pending = ""
 	e.undo, e.redo, e.midStep = nil, nil, false
 	e.closers = nil
-	return e.highlight()
+	return e.closeSuggestions().highlight()
 }
 
 // Value returns the current buffer as a single string.
@@ -397,46 +406,6 @@ func (e VimEditor) paste(above bool) VimEditor {
 	return e.clampScroll()
 }
 
-func (e VimEditor) wordForward() VimEditor {
-	line := []rune(e.currentLine())
-	col := e.col
-	for col < len(line) && line[col] != ' ' {
-		col++
-	}
-	for col < len(line) && line[col] == ' ' {
-		col++
-	}
-	if col >= len(line) && e.row < len(e.lines)-1 {
-		e.row++
-		e.col = 0
-		return e.clampScroll()
-	}
-	e.col = col
-	return e.clampCol()
-}
-
-func (e VimEditor) wordBack() VimEditor {
-	line := []rune(e.currentLine())
-	col := e.col
-	if col == 0 {
-		if e.row > 0 {
-			e.row--
-			e.col = len([]rune(e.lines[e.row]))
-			return e.clampCol().clampScroll()
-		}
-		return e
-	}
-	col--
-	for col > 0 && line[col] == ' ' {
-		col--
-	}
-	for col > 0 && line[col-1] != ' ' {
-		col--
-	}
-	e.col = col
-	return e.clampCol()
-}
-
 func (e VimEditor) deleteChar() VimEditor {
 	line := []rune(e.currentLine())
 	if e.col < len(line) {
@@ -476,11 +445,11 @@ func (e VimEditor) Update(msg tea.Msg) (VimEditor, tea.Cmd) {
 	if key.Paste || e.mode == Normal || e.row != before.row {
 		e.closers = nil
 	}
-	if key.Type != tea.KeyTab && key.Type != tea.KeyBackspace {
+	if key.Type != tea.KeyTab && key.Type != tea.KeyBackspace || before.Suggesting() {
 		e.tabs = 0
 	}
 	e = e.recordChange(before, key)
-	return e.clampLeft().highlight(), cmd
+	return e.clampLeft().highlight().updateSuggestions(before, key), cmd
 }
 
 func (e VimEditor) updateKey(key tea.KeyMsg) (VimEditor, tea.Cmd) {
@@ -512,9 +481,18 @@ func (e VimEditor) updateInsert(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 		e = e.backspaceIndent()
 	case tea.KeyDelete:
 		e = e.deleteForward()
+	case tea.KeyCtrlW:
+		e = e.deleteWordBefore()
 	case tea.KeyShiftTab:
 		e = e.outdentLine()
+	case tea.KeyCtrlN:
+		e = e.nextSuggestion(1)
+	case tea.KeyCtrlP:
+		e = e.nextSuggestion(-1)
 	case tea.KeyTab:
+		if e.Suggesting() {
+			return e.acceptSuggestion(), nil
+		}
 		for i := 0; i < indentWidth; i++ {
 			e = e.insertRune(' ')
 		}
@@ -555,28 +533,18 @@ func (e VimEditor) updateInsert(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 	k := key.String()
 
-	// ── Resolve two-key sequences ─────────────────────────────────────────────
-	if e.pending != "" {
-		seq := e.pending + k
+	if first := e.pending; first != "" {
 		e.pending = ""
-		switch seq {
-		case "dd":
-			return e.deleteLine(), nil
-		case "yy":
-			return e.yankLine(), nil
-		case "gg":
-			e.row = 0
-			e.col = 0
-			e.scroll = 0
-			return e, nil
-		}
-		// Unrecognised sequence — fall through and process k on its own.
+		return e.finishCommand(first, key), nil
 	}
 
 	switch k {
 	// ── Enter insert mode ─────────────────────────────────────────────────────
 	case "i":
 		e.mode = Insert
+	case "I":
+		e.mode = Insert
+		e.col = e.firstNonBlank()
 	case "a":
 		e.mode = Insert
 		line := []rune(e.currentLine())
@@ -586,6 +554,11 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 	case "A":
 		e.mode = Insert
 		e.col = len([]rune(e.currentLine()))
+	case "s":
+		e.mode = Insert // first, so the cursor may stay past the end
+		e = e.deleteChar()
+	case "C":
+		e = e.operate("c", e.col, len([]rune(e.currentLine())))
 	case "o":
 		e.mode = Insert
 		indent := leadingSpaces(e.currentLine())
@@ -634,6 +607,9 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 		}
 	case "0":
 		e.col = 0
+	case "^":
+		e.col = e.firstNonBlank()
+		e = e.clampCol()
 	case "$":
 		line := []rune(e.currentLine())
 		if len(line) > 0 {
@@ -646,6 +622,8 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 		e = e.wordForward()
 	case "b":
 		e = e.wordBack()
+	case "e":
+		e = e.wordEnd()
 	case "ctrl+d":
 		half := e.height / 2
 		e.row += half
@@ -664,13 +642,21 @@ func (e VimEditor) updateNormal(key tea.KeyMsg) (VimEditor, tea.Cmd) {
 	// ── Edit ──────────────────────────────────────────────────────────────────
 	case "x", "delete":
 		e = e.deleteChar()
+	case "X":
+		if e.col > 0 {
+			e = e.backspace()
+		}
+	case "D":
+		e = e.operate("d", e.col, len([]rune(e.currentLine())))
+	case "J":
+		e = e.joinLines()
 	case "p":
 		e = e.paste(false)
 	case "P":
 		e = e.paste(true)
 
 	// ── Two-key sequence starters ─────────────────────────────────────────────
-	case "d", "y", "g":
+	case "d", "c", "y", "g", "r", ">", "<":
 		e.pending = k
 	}
 
@@ -687,7 +673,7 @@ func (e VimEditor) SetFocused(focused bool) VimEditor {
 	if !focused {
 		e.mode, e.pending = Normal, ""
 		e.closers, e.midStep, e.tabs = nil, false, 0
-		e = e.clampCol()
+		e = e.clampCol().closeSuggestions()
 	}
 	e.cursorHidden, e.justTyped = false, focused
 	return e
@@ -708,6 +694,40 @@ func (e VimEditor) Blink(active bool) VimEditor {
 
 // Cursor returns the cursor's line and column, counted from 1.
 func (e VimEditor) Cursor() (line, col int) { return e.row + 1, e.col + 1 }
+
+// Scroll moves the view by a number of lines, down if positive. The cursor stays
+// on its line until that leaves the screen, and then on the nearest line shown.
+// Like a key, it does nothing until the editor has focus.
+func (e VimEditor) Scroll(lines int) VimEditor {
+	top := max(0, min(e.scroll+lines, len(e.lines)-e.height))
+	if !e.focused || top == e.scroll {
+		return e
+	}
+	e.scroll = top
+	row := max(top, min(e.row, top+e.height-1))
+	if row == e.row {
+		return e
+	}
+	e.row = row
+	// Moving the cursor ends whatever was being typed, as an arrow key does.
+	e.pending, e.closers, e.midStep, e.tabs = "", nil, false, 0
+	return e.clampRow().clampCol().closeSuggestions().clampLeft()
+}
+
+// Position is where the cursor and the view are, for SetPosition to return to.
+func (e VimEditor) Position() models.Position {
+	return models.Position{Line: e.row, Col: e.col, Scroll: e.scroll}
+}
+
+// SetPosition goes back to an earlier position, or as near to it as the text
+// allows. The editor needs its size first, to know what fits on screen.
+func (e VimEditor) SetPosition(p models.Position) VimEditor {
+	e.row, e.col = p.Line, p.Col
+	e = e.clampRow().clampCol()
+	e.scroll = max(0, min(p.Scroll, len(e.lines)-1))
+	e.left = 0
+	return e.clampScroll().clampLeft()
+}
 
 // gutterWidth is the room line numbers take: at least two digits, plus a space
 // on either side.
@@ -775,6 +795,7 @@ func (e VimEditor) View() string {
 	for len(rows) < e.height {
 		rows = append(rows, design.LineNumber.Render(" ~"))
 	}
+	e.drawSuggestions(rows)
 	return strings.Join(rows, "\n")
 }
 
@@ -786,6 +807,7 @@ func (e VimEditor) renderLine(row int, brackets []position) string {
 	showCursor := row == e.row && e.focused && !e.cursorHidden
 	runes := []rune(e.lines[row])
 	width := e.textWidth()
+	selectedFrom, selectedTo, _ := e.selectedIn(row)
 	var kinds []syntax.Kind
 	if row < len(e.kinds) {
 		kinds = e.kinds[row]
@@ -817,6 +839,15 @@ func (e VimEditor) renderLine(row int, brackets []position) string {
 		if isCursor && showCursor {
 			flush()
 			sb.WriteString(cursor.Render(g))
+			continue
+		}
+		if i >= selectedFrom && i < selectedTo {
+			flush()
+			kind := syntax.Plain
+			if i < len(kinds) {
+				kind = kinds[i]
+			}
+			sb.WriteString(design.PaintSelected(paint(kind, g)))
 			continue
 		}
 		if slices.Contains(brackets, position{row, i}) {

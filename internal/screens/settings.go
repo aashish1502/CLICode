@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/aashish1502/clicode/internal/design"
+	"github.com/aashish1502/clicode/internal/editor"
 	"github.com/aashish1502/clicode/internal/layout"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -12,23 +13,26 @@ import (
 // settingsSection is one row of Settings. Each opens a screen of its own.
 type settingsSection struct {
 	name  string
-	value func() string // the current choice, shown beside the name
+	value func(SettingsScreen) string // the current choice, shown beside the name
 	open  tea.Msg
 }
 
 var settingsSections = []settingsSection{
-	{"THEME", func() string { return design.Current().Name }, NavigateToThemeMsg{}},
+	{"THEME", func(SettingsScreen) string { return design.Current().Name }, NavigateToThemeMsg{}},
+	{"COMPLETION", func(s SettingsScreen) string { return completionSummary(s.completion) }, NavigateToCompletionMsg{}},
 }
 
 // SettingsScreen lists the sections.
 type SettingsScreen struct {
+	completion editor.Completion
+
 	cursor int
 	width  int
 	height int
 }
 
-func NewSettingsScreen(width, height int) SettingsScreen {
-	return SettingsScreen{width: width, height: height}
+func NewSettingsScreen(completion editor.Completion, width, height int) SettingsScreen {
+	return SettingsScreen{completion: completion, width: width, height: height}
 }
 
 func (s SettingsScreen) Init() tea.Cmd { return nil }
@@ -38,6 +42,9 @@ func (s SettingsScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.width = msg.Width
 		s.height = msg.Height
+
+	case SetCompletionMsg:
+		s.completion = msg.Value
 
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -68,14 +75,14 @@ func (s SettingsScreen) View() string {
 		} else {
 			name = "    " + name
 		}
-		rows = append(rows, name+design.Help.Render(section.value()+" ›"))
+		rows = append(rows, name+design.Help.Render(section.value(s)+" ›"))
 	}
 	rows = append(rows, "")
 
 	h := layout.BodyHeight(s.height)
 	return layout.Screen(
 		" "+design.Help.Render("CLICODE ›")+" "+design.Title.Render("SETTINGS"),
-		layout.Dialog(layout.Pane{Title: "SETTINGS", Body: strings.Join(rows, "\n"), Active: true}, 44, len(rows)+2, s.width, h),
+		layout.Dialog(layout.Pane{Title: "SETTINGS", Body: strings.Join(rows, "\n"), Active: true}, 50, len(rows)+2, s.width, h),
 		" "+layout.Hints([]string{"j/k move", "enter open", "esc back"}, s.width-1),
 		s.width, s.height)
 }

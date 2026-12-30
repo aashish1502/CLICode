@@ -2,24 +2,32 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"log"
 	"os"
 
+	"github.com/aashish1502/clicode/internal/config"
+	"github.com/aashish1502/clicode/internal/design"
 	"github.com/aashish1502/clicode/internal/screens"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 func main() {
-	logFile, err := os.OpenFile("clicode.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
-	if err == nil {
+	if logFile, err := config.OpenLog(); err == nil {
 		defer logFile.Close()
 		log.SetOutput(logFile)
+	} else {
+		log.SetOutput(io.Discard) // the default is the terminal, over the app
 	}
 
 	router := screens.NewRouter()
 
-	p := tea.NewProgram(router, tea.WithAltScreen())
+	restoreWindow := design.WindowBackground()
+	// Without the mouse, some terminals use the wheel to scroll past the app and
+	// back into the shell.
+	p := tea.NewProgram(router, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	final, runErr := p.Run()
+	fmt.Print(restoreWindow)
 
 	// Only a normal exit counts as one. After an error the run is left open, so
 	// the next start can tell something went wrong.

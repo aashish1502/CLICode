@@ -125,6 +125,10 @@ func (s ProblemListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.height = msg.Height
 		return s.clamp(), nil
 
+	case tea.MouseMsg:
+		s.cursor += wheel(msg)
+		return s.clamp(), nil
+
 	case tea.KeyMsg:
 		if s.searching {
 			return s.updateSearch(msg), nil

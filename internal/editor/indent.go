@@ -30,6 +30,14 @@ func (e VimEditor) backspaceIndent() VimEditor {
 	return e
 }
 
+// indented is a line moved one level right. An empty one stays empty.
+func (e VimEditor) indented(line string) string {
+	if line == "" {
+		return line
+	}
+	return indentUnit(line) + line
+}
+
 // outdentLine moves the current line one level left, or as far as it will go.
 // The cursor stays on the same character.
 func (e VimEditor) outdentLine() VimEditor {
