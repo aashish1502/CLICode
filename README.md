@@ -31,6 +31,27 @@ CLICode works entirely offline for now, with a small set of built-in problems. I
 
 ## Installation
 
+**macOS and Linux**, with [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask aashish1502/tap/clicode
+```
+
+**Debian and Ubuntu**, with apt:
+
+```bash
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSL https://aashish1502.github.io/CLICode/clicode.gpg -o /etc/apt/keyrings/clicode.gpg
+echo "deb [signed-by=/etc/apt/keyrings/clicode.gpg] https://aashish1502.github.io/CLICode stable main" | sudo tee /etc/apt/sources.list.d/clicode.list
+sudo apt update && sudo apt install clicode
+```
+
+**Windows:** download the `.zip` from the [latest release](https://github.com/aashish1502/CLICode/releases/latest), extract it and run `clicode.exe`.
+
+Then start it with `clicode`.
+
+### From source
+
 You need Go 1.25 or newer, and a terminal with true colour for the themes to look right.
 
 ```bash
