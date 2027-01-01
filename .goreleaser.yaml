@@ -45,7 +45,7 @@ homebrew_casks:
     repository:
       owner: aashish1502
       name: homebrew-tap
-      token: '{{ index .Env "PUBLISH_TOKEN" }}'
+      token: '{{ .Env.PUBLISH_TOKEN }}'
     hooks:
       post:
         # The app is not signed with a paid Apple certificate, so macOS would
@@ -71,7 +71,7 @@ winget:
       owner: aashish1502
       name: winget-pkgs
       branch: "clicode-{{ .Version }}"
-      token: '{{ index .Env "PUBLISH_TOKEN" }}'
+      token: '{{ .Env.PUBLISH_TOKEN }}'
       pull_request:
         enabled: true
         base: { owner: microsoft, name: winget-pkgs, branch: master }
