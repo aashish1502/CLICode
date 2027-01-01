@@ -41,7 +41,7 @@ func TestChoosingAThemeAppliesAndSavesIt(t *testing.T) {
 // Saving over a config file with a typo in it would wipe the user's settings.
 func TestAnUnreadableConfigIsNotOverwritten(t *testing.T) {
 	t.Cleanup(func() { design.Use("") })
-	t.Setenv("HOME", t.TempDir())
+	setHome(t, t.TempDir())
 	path := filepath.Join(os.Getenv("HOME"), ".clicode", "config.json")
 	const broken = `{"authToken": "keep me",`
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

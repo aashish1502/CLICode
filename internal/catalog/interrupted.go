@@ -2,10 +2,7 @@ package catalog
 
 import (
 	"context"
-	"errors"
 	"log"
-	"os"
-	"syscall"
 
 	"github.com/aashish1502/clicode/internal/models"
 )
@@ -59,14 +56,3 @@ func (l *local) ResolveInterrupted(ctx context.Context, keep bool) error {
 func (seedOnly) Interrupted(context.Context) ([]models.DraftInfo, error) { return nil, nil }
 
 func (seedOnly) ResolveInterrupted(context.Context, bool) error { return nil }
-
-// running reports whether a process exists. Signal 0 checks without disturbing
-// it. Being refused permission also means there is something there.
-func running(pid int) bool {
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = p.Signal(syscall.Signal(0))
-	return err == nil || errors.Is(err, os.ErrPermission)
-}

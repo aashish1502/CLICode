@@ -6,11 +6,19 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// newTestRouter builds a router with HOME pointed at a temp dir, so the
+// setHome moves the user's home directory for one test. Windows looks at a
+// different variable, and missing it would run the test on the real ~/.clicode.
+func setHome(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+}
+
+// newTestRouter builds a router with the home directory pointed at a temp dir, so the
 // database it opens and seeds never touches the real ~/.clicode.
 func newTestRouter(t *testing.T) Router {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	setHome(t, t.TempDir())
 
 	r := NewRouter()
 	t.Cleanup(func() { r.Close() })

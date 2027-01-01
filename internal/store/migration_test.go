@@ -52,3 +52,47 @@ func TestTheRepeatedDescriptionIsFixedInExistingDatabases(t *testing.T) {
 		})
 	}
 }
+
+func TestSampleProblemsNameNoOtherSite(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "clicode.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Seed(ctx, data.Problems()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		items, err := db.List(ctx)
+		if err != nil || len(items) == 0 {
+			t.Fatalf("%s: %d problems, %v", when, len(items), err)
+		}
+		for _, p := range items {
+			if p.Platform != "Sample" || p.Url != "" {
+				t.Errorf("%s: problem %d is from %q, %q", when, p.Id, p.Platform, p.Url)
+			}
+		}
+	}
+	check("new database")
+
+	// An older database, with work in it.
+	if err := db.SaveSolution(ctx, 1, "go", "my code"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec("UPDATE problems SET platform = 'LeetCode', url = 'https://example.com'"); err != nil {
+		t.Fatal(err)
+	}
+	fix, err := migrationFiles.ReadFile("migrations/0005_sample_problems.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec(string(fix)); err != nil {
+		t.Fatal(err)
+	}
+	check("older database")
+	if s, _ := db.Solutions(ctx, 1); s["go"] != "my code" {
+		t.Errorf("the saved solution is now %q", s["go"])
+	}
+}

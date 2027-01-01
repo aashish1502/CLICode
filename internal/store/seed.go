@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,29 +14,57 @@ import (
 	"github.com/aashish1502/clicode/internal/models"
 )
 
-// Seed populates an empty catalog from a filesystem of seed JSON -- normally
-// data.Problems(), the copy embedded in the binary.
+// Seed brings the built-in problems up to date from a filesystem of seed JSON --
+// normally data.Problems(), the copy embedded in the binary.
 //
-// It is a no-op once the catalog has anything in it, so it runs on first
-// launch and then gets out of the way. Re-seeding on every start would fight
-// with catalog refreshes later, and PutProblem would rewrite content rows the
-// server had just supplied.
-//
-// The JSON files stay the readable, diffable source of truth in the repo; this
-// is only how they get into the database.
+// It does nothing while the files are the ones it last read, so it only works
+// on the first launch, and on the first one after an update changed them. A
+// problem that came from the server is never replaced, and nor is anything the
+// user made.
 func (d *DB) Seed(ctx context.Context, seed fs.FS) error {
-	n, err := d.Count(ctx)
+	latest, err := fingerprint(seed)
 	if err != nil {
-		return fmt.Errorf("checking whether the catalog is empty: %w", err)
+		return fmt.Errorf("reading the built-in problems: %w", err)
 	}
-	if n > 0 {
+	var have string
+	err = d.db.QueryRowContext(ctx, "SELECT fingerprint FROM built_in").Scan(&have)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("checking which built-in problems are stored: %w", err)
+	}
+	if have == latest {
 		return nil
 	}
-	return d.reseed(ctx, seed)
+	if err := d.reseed(ctx, seed); err != nil {
+		return err
+	}
+	// Last, so that an update cut short is started again.
+	return d.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM built_in"); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO built_in (fingerprint) VALUES (?)", latest)
+		return err
+	})
 }
 
-// reseed writes the seed set unconditionally. Seed guards it; tests call it
-// directly.
+// fingerprint changes whenever any seed file does.
+func fingerprint(seed fs.FS) (string, error) {
+	files, err := fs.Glob(seed, "*.json") // sorted
+	if err != nil {
+		return "", err
+	}
+	all := sha256.New()
+	for _, name := range files {
+		raw, err := fs.ReadFile(seed, name)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(all, "%s %x\n", name, sha256.Sum256(raw))
+	}
+	return hex.EncodeToString(all.Sum(nil)), nil
+}
+
+// reseed writes the seed set over whatever built-in problems are stored.
 func (d *DB) reseed(ctx context.Context, seed fs.FS) error {
 	raw, err := fs.ReadFile(seed, "problems_list.json")
 	if err != nil {
@@ -44,15 +75,20 @@ func (d *DB) reseed(ctx context.Context, seed fs.FS) error {
 		return fmt.Errorf("parsing seed problem list: %w", err)
 	}
 
-	// The list is written first so a problem exists before its detail rows
-	// reference it, and so url survives -- only the list payload carries it.
 	for _, item := range items {
+		fetched, err := d.fetched(ctx, item.Id)
+		if err != nil {
+			return err
+		}
+		if fetched {
+			continue
+		}
+
+		// The list row is written first so a problem exists before its detail
+		// rows reference it, and so url survives -- only the list carries it.
 		if err := d.PutListItem(ctx, item); err != nil {
 			return err
 		}
-	}
-
-	for _, item := range items {
 		p, err := readSeedProblem(seed, item.Id)
 		if err != nil {
 			// One malformed or missing seed file should not stop the app from
@@ -61,11 +97,21 @@ func (d *DB) reseed(ctx context.Context, seed fs.FS) error {
 			log.Printf("seed: skipping problem %d: %v", item.Id, err)
 			continue
 		}
-		if err := d.PutProblem(ctx, p); err != nil {
+		if err := d.putProblem(ctx, p, 0); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// fetched reports whether a problem is stored and came from the server.
+func (d *DB) fetched(ctx context.Context, id int) (bool, error) {
+	var at int64
+	err := d.db.QueryRowContext(ctx, "SELECT fetched_at FROM problems WHERE id = ?", id).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return at != 0, err
 }
 
 // readSeedProblem parses one <id>.json from the seed set.

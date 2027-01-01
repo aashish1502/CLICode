@@ -1,0 +1,85 @@
+# Publishes a release when a version tag is pushed. See RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # GitHub Releases, Homebrew and winget.
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: debs
+          path: dist/*.deb
+          if-no-files-found: error
+
+  # The apt repository, which GitHub Pages serves from the gh-pages branch.
+  apt:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }} # not for test versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+    steps:
+      - name: Is there a signing key?
+        id: key
+        run: |
+          if [ -n "$APT_SIGNING_KEY" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::APT_SIGNING_KEY is not set, so apt was not updated. See RELEASING.md."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.found
+      - uses: actions/download-artifact@v8
+        if: steps.key.outputs.found
+        with:
+          name: debs
+          path: debs
+      - name: Build, try and publish the repository
+        if: steps.key.outputs.found
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y apt-utils
+          gpg --batch --import <<< "$APT_SIGNING_KEY"
+          scripts/apt-repo.sh debs "$RUNNER_TEMP/apt"
+          scripts/apt-test.sh "$RUNNER_TEMP/apt"
+
+          # The branch holds only the newest release, so it never grows.
+          cd "$RUNNER_TEMP/apt"
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -qm "apt repository for $GITHUB_REF_NAME"
+          gh auth setup-git
+          git push --force "https://github.com/$GITHUB_REPOSITORY" gh-pages

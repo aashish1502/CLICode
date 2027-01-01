@@ -89,7 +89,7 @@ func TestAfterACrashTheUserIsAsked(t *testing.T) {
 	if _, ok := visible(t, r).(RecoveryScreen); !ok {
 		t.Fatalf("visible screen is %T, want RecoveryScreen", visible(t, r))
 	}
-	if v := r.View(); !strings.Contains(v, "Two Sum · Python") {
+	if v := r.View(); !strings.Contains(v, "Pair With a Total · Python") {
 		t.Errorf("the work is not named:\n%s", v)
 	}
 	for _, k := range []string{"esc", "q", "d", "x"} {
@@ -207,7 +207,7 @@ func TestQuittingWithWorkThatCannotBeStoredAsks(t *testing.T) {
 			if quits(cmd) {
 				t.Fatal("quit without asking")
 			}
-			if v := r.View(); !strings.Contains(v, "Two Sum · Python") {
+			if v := r.View(); !strings.Contains(v, "Pair With a Total · Python") {
 				t.Errorf("the work is not named:\n%s", v)
 			}
 			wantExactSize(t, "prompt", r.View(), 80, 24)

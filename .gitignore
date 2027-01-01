@@ -33,3 +33,6 @@ go.work.sum
 
 # Runtime artifacts
 clicode.log
+
+# Release builds
+dist/

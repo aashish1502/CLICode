@@ -1,39 +1,73 @@
 {
   "id": 2,
-  "title": "Valid Parentheses",
+  "title": "Matching Brackets",
   "difficulty": "Easy",
-  "platform": "LeetCode",
-  "tags": ["Stack", "String"],
-  "description": "Given a string s containing just the characters '(', ')', '{', '}', '[' and ']', determine if the input string is valid.\n\nAn input string is valid if:\n- Open brackets must be closed by the same type of brackets.\n- Open brackets must be closed in the correct order.\n- Every close bracket has a corresponding open bracket of the same type.",
+  "platform": "Sample",
+  "tags": [
+    "Stack",
+    "String"
+  ],
+  "description": "A code editor wants to warn you when the brackets on a line do not match.\n\nThe text line contains only the characters ( ) [ ] { }. Return true if every bracket has a partner, and false if not. For the brackets to match:\n- Each opening bracket is closed later on, by a bracket of the same shape.\n- The bracket opened last is the first to be closed.\n- No closing bracket is left over.\n\nAn empty line matches.",
   "examples": [
     {
-      "input": "s = \"()\"",
-      "output": "true"
+      "input": "line = \"([]{})\"",
+      "output": "true",
+      "explanation": "Each inner pair closes before the outer one does."
     },
     {
-      "input": "s = \"()[]{}\"",
-      "output": "true"
+      "input": "line = \"([)]\"",
+      "output": "false",
+      "explanation": "The ( is closed while the [ is still open."
     },
     {
-      "input": "s = \"(]\"",
-      "output": "false"
+      "input": "line = \"{{}\"",
+      "output": "false",
+      "explanation": "One { is never closed."
     }
   ],
   "constraints": [
-    "1 <= s.length <= 10^4",
-    "s consists of parentheses only '()[]{}'."
+    "0 to 10,000 characters",
+    "Only the characters ( ) [ ] { }"
   ],
+  "signature": {
+    "name": "brackets_match",
+    "params": [
+      {
+        "name": "line",
+        "type": "string"
+      }
+    ],
+    "returns": "bool"
+  },
   "testCases": [
-    { "input": "()", "expectedOutput": "true" },
-    { "input": "()[]{}", "expectedOutput": "true" },
-    { "input": "(]", "expectedOutput": "false" },
-    { "input": "([)]", "expectedOutput": "false" },
-    { "input": "{[]}", "expectedOutput": "true" }
+    {
+      "input": "\"([]{})\"",
+      "expectedOutput": "true"
+    },
+    {
+      "input": "\"([)]\"",
+      "expectedOutput": "false"
+    },
+    {
+      "input": "\"{{}\"",
+      "expectedOutput": "false"
+    },
+    {
+      "input": "\"\"",
+      "expectedOutput": "true"
+    },
+    {
+      "input": "\"]\"",
+      "expectedOutput": "false"
+    },
+    {
+      "input": "\"[{()}]()\"",
+      "expectedOutput": "true"
+    }
   ],
   "codeStubs": {
-    "python": "class Solution:\n    def isValid(self, s: str) -> bool:\n        # Your code here\n        pass",
-    "cpp": "class Solution {\npublic:\n    bool isValid(string s) {\n        // Your code here\n    }\n};",
-    "go": "func isValid(s string) bool {\n    // Your code here\n}"
-  },
-  "submissions": []
+    "python": "def brackets_match(line: str) -> bool:\n    # Your code here\n    pass",
+    "cpp": "bool bracketsMatch(string line) {\n    // Your code here\n    return false;\n}",
+    "go": "func bracketsMatch(line string) bool {\n    // Your code here\n    return false\n}"
+  }
 }

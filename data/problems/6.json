@@ -1,38 +1,73 @@
 {
   "id": 6,
-  "title": "Maximum Subarray",
+  "title": "Best Streak",
   "difficulty": "Medium",
-  "platform": "LeetCode",
-  "tags": ["Array", "Dynamic Programming", "Divide and Conquer"],
-  "description": "Given an integer array nums, find the subarray with the largest sum, and return its sum.\n\nA subarray is a contiguous non-empty sequence of elements within an array.",
+  "platform": "Sample",
+  "tags": [
+    "Array",
+    "Dynamic Programming"
+  ],
+  "description": "A game changes your score once a day. The list changes says by how much, and a bad day is a negative number.\n\nPick a streak of one or more days in a row so that the changes add up to as much as possible, and return that total.",
   "examples": [
     {
-      "input": "nums = [-2,1,-3,4,-1,2,1,-5,4]",
+      "input": "changes = [3,-5,6,-1,4,-8,2]",
+      "output": "9",
+      "explanation": "The best streak is 6, -1, 4."
+    },
+    {
+      "input": "changes = [-7,-2,-9]",
+      "output": "-2",
+      "explanation": "You have to pick at least one day, so take the least bad one."
+    },
+    {
+      "input": "changes = [2,3,1]",
       "output": "6",
-      "explanation": "The subarray [4,-1,2,1] has the largest sum 6."
-    },
-    {
-      "input": "nums = [1]",
-      "output": "1"
-    },
-    {
-      "input": "nums = [5,4,-1,7,8]",
-      "output": "23"
+      "explanation": "Every day helps, so take them all."
     }
   ],
   "constraints": [
-    "1 <= nums.length <= 10^5",
-    "-10^4 <= nums[i] <= 10^4"
+    "1 to 100,000 days",
+    "Each change is from -10,000 to 10,000"
   ],
+  "signature": {
+    "name": "best_streak",
+    "params": [
+      {
+        "name": "changes",
+        "type": "int[]"
+      }
+    ],
+    "returns": "int"
+  },
   "testCases": [
-    { "input": "[-2,1,-3,4,-1,2,1,-5,4]", "expectedOutput": "6" },
-    { "input": "[1]", "expectedOutput": "1" },
-    { "input": "[5,4,-1,7,8]", "expectedOutput": "23" }
+    {
+      "input": "[3,-5,6,-1,4,-8,2]",
+      "expectedOutput": "9"
+    },
+    {
+      "input": "[-7,-2,-9]",
+      "expectedOutput": "-2"
+    },
+    {
+      "input": "[2,3,1]",
+      "expectedOutput": "6"
+    },
+    {
+      "input": "[0]",
+      "expectedOutput": "0"
+    },
+    {
+      "input": "[10,-4,-4,10]",
+      "expectedOutput": "12"
+    },
+    {
+      "input": "[-1,5,-6,5,1]",
+      "expectedOutput": "6"
+    }
   ],
   "codeStubs": {
-    "python": "class Solution:\n    def maxSubArray(self, nums: List[int]) -> int:\n        # Your code here\n        pass",
-    "cpp": "class Solution {\npublic:\n    int maxSubArray(vector<int>& nums) {\n        // Your code here\n    }\n};",
-    "go": "func maxSubArray(nums []int) int {\n    // Your code here\n}"
-  },
-  "submissions": []
+    "python": "def best_streak(changes: list[int]) -> int:\n    # Your code here\n    pass",
+    "cpp": "int bestStreak(vector<int>& changes) {\n    // Your code here\n    return 0;\n}",
+    "go": "func bestStreak(changes []int) int {\n    // Your code here\n    return 0\n}"
+  }
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"testing/fstest"
 
@@ -27,7 +28,7 @@ func sampleProblem() *models.Problem {
 	return &models.Problem{
 		ID:          1,
 		Title:       "Two Sum",
-		Platform:    "LeetCode",
+		Platform:    "Sample",
 		Difficulty:  "Easy",
 		Description: "Given an array...",
 		Tags:        []string{"Array", "Hash Table"},
@@ -322,6 +323,23 @@ func TestMarkOpenedWithNoLanguageKeepsThePreviousOne(t *testing.T) {
 	}
 }
 
+// Only the list carries a url, so storing the full problem must not clear it.
+func TestPutProblemKeepsTheUrl(t *testing.T) {
+	ctx := context.Background()
+	db := open(t)
+	const url = "https://example.com/two-sum"
+	if err := db.PutListItem(ctx, models.ProblemListItem{Id: 1, Title: "Two Sum", Url: url}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutProblem(ctx, sampleProblem()); err != nil {
+		t.Fatal(err)
+	}
+	items, err := db.List(ctx)
+	if err != nil || len(items) != 1 || items[0].Url != url {
+		t.Errorf("got %+v, %v, want the url kept", items, err)
+	}
+}
+
 func TestSeedLoadsTheEmbeddedProblemSet(t *testing.T) {
 	ctx := context.Background()
 	db := open(t)
@@ -344,38 +362,12 @@ func TestSeedLoadsTheEmbeddedProblemSet(t *testing.T) {
 		t.Errorf("list item has no tags: %+v", items[0])
 	}
 
-	// The list payload is the only place url lives, so this proves
-	// PutListItem's fields were not clobbered by PutProblem afterwards.
-	if items[0].Url == "" {
-		t.Errorf("url was lost between PutListItem and PutProblem: %+v", items[0])
-	}
-
 	p, err := db.Problem(ctx, items[0].Id)
 	if err != nil {
 		t.Fatalf("Problem(%d): %v", items[0].Id, err)
 	}
 	if p.Description == "" || len(p.TestCases) == 0 {
 		t.Errorf("seeded problem is missing detail: %+v", p)
-	}
-}
-
-func TestSeedDoesNothingWhenTheCatalogIsPopulated(t *testing.T) {
-	ctx := context.Background()
-	db := open(t)
-
-	if err := db.PutProblem(ctx, sampleProblem()); err != nil {
-		t.Fatalf("PutProblem: %v", err)
-	}
-	if err := db.Seed(ctx, data.Problems()); err != nil {
-		t.Fatalf("Seed: %v", err)
-	}
-
-	n, err := db.Count(ctx)
-	if err != nil {
-		t.Fatalf("Count: %v", err)
-	}
-	if n != 1 {
-		t.Errorf("Seed ran against a non-empty catalog: count = %d, want 1", n)
 	}
 }
 
@@ -491,6 +483,9 @@ func contains(s, sub string) bool {
 // Everything in ~/.clicode is written 0600 (config.json, session.json); the
 // database holds the user's solutions and gets the same treatment.
 func TestDatabaseFileIsNotWorldReadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no file modes; the user's profile folder is private")
+	}
 	path := filepath.Join(t.TempDir(), "perm.db")
 	db, err := Open(path)
 	if err != nil {

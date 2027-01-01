@@ -93,10 +93,10 @@ func TestDescribeIncludesEverySection(t *testing.T) {
 		Description: "Add them.",
 		Examples:    []models.Example{{Input: "[2,7], 9", Output: "[0,1]", Explanation: "2 + 7 = 9"}},
 		Constraints: []string{"n < 10"},
-		Platform:    "LeetCode",
+		Platform:    "Sample",
 		Tags:        []string{"Array", "Hash Table"},
 	}, 60))
-	for _, want := range []string{"Add them.", "[2,7], 9", "[0,1]", "2 + 7 = 9", "n < 10", "LeetCode", "Array · Hash Table"} {
+	for _, want := range []string{"Add them.", "[2,7], 9", "[0,1]", "2 + 7 = 9", "n < 10", "Sample", "Array · Hash Table"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}

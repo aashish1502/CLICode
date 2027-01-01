@@ -37,7 +37,7 @@ func TestBootReportShowsTheRealState(t *testing.T) {
 	r, _ = bootFully(t, r)
 	v := ansi.Strip(r.View())
 	for _, want := range []string{
-		"SETTINGS ...... OK", "DATABASE ...... OK", "11 LOADED, 5 SOLVED", "AMBER CRT", "LAST SESSION .. NONE",
+		"SETTINGS ...... OK", "DATABASE ...... OK", "11 LOADED, 0 SOLVED", "AMBER CRT", "LAST SESSION .. NONE",
 	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
@@ -46,14 +46,14 @@ func TestBootReportShowsTheRealState(t *testing.T) {
 
 	r, _ = send(t, r, NavigateToProblemMsg{ProblemID: 1})
 	restarted, _ := bootFully(t, newRouterSharingHome(t))
-	if v := ansi.Strip(restarted.View()); !strings.Contains(v, "Two Sum") {
+	if v := ansi.Strip(restarted.View()); !strings.Contains(v, "Pair With a Total") {
 		t.Errorf("the last session is missing:\n%s", v)
 	}
 }
 
 func TestBootReportAdmitsProblems(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	dir := filepath.Join(home, ".clicode")
 	// A directory where the database file should be cannot be opened.
 	if err := os.MkdirAll(filepath.Join(dir, "clicode.db"), 0700); err != nil {

@@ -1,67 +1,73 @@
 {
   "id": 110,
-  "title": "Balanced Binary Tree",
+  "title": "Evenly Grown Tree",
   "difficulty": "Easy",
-  "description": "Given a binary tree, determine if it is height-balanced.\n\nA height-balanced binary tree is a binary tree in which the depth of the two subtrees of every node never differs by more than one.",
-  "platform" : "leetcode",
+  "platform": "Sample",
+  "tags": [
+    "Tree",
+    "DFS"
+  ],
+  "description": "A binary tree has grown evenly if, at every node, its left and right branches differ in depth by at most 1. The depth of a branch is the number of nodes on the longest way down it, and a missing branch has depth 0.\n\nReturn true if the tree has grown evenly, and false if not. An empty tree counts as even.\n\nTrees are written level by level, left to right, with null where a branch is missing. Nothing is written below a missing branch.",
   "examples": [
     {
-      "input": "root = [3,9,20,null,null,15,7]",
+      "input": "root = [6,2,9,null,4]",
       "output": "true",
-      "explanation": "The tree is balanced"
+      "explanation": "The branches of 6 have depths 2 and 1."
     },
     {
-      "input": "root = [1,2,2,3,3,null,null,4,4]",
-      "output": "false"
+      "input": "root = [1,2,null,3]",
+      "output": "false",
+      "explanation": "The left branch of 1 has depth 2 and the right one 0."
+    },
+    {
+      "input": "root = [1,2,3,4,null,null,5,6,null,null,7]",
+      "output": "false",
+      "explanation": "The branches of 1 are equally deep, but those of 2 are not."
     }
   ],
   "constraints": [
-    "The number of nodes in the tree is in the range [0, 5000]",
-    "-10^4 <= Node.val <= 10^4"
+    "0 to 500 nodes",
+    "Each value is from -10,000 to 10,000"
   ],
+  "signature": {
+    "name": "grows_evenly",
+    "params": [
+      {
+        "name": "root",
+        "type": "tree"
+      }
+    ],
+    "returns": "bool"
+  },
   "testCases": [
     {
-      "input": "[3,9,20,null,null,15,7]",
+      "input": "[6,2,9,null,4]",
       "expectedOutput": "true"
     },
     {
-      "input": "[1,2,2,3,3,null,null,4,4]",
+      "input": "[1,2,null,3]",
+      "expectedOutput": "false"
+    },
+    {
+      "input": "[1,2,3,4,null,null,5,6,null,null,7]",
       "expectedOutput": "false"
     },
     {
       "input": "[]",
       "expectedOutput": "true"
+    },
+    {
+      "input": "[8]",
+      "expectedOutput": "true"
+    },
+    {
+      "input": "[1,2,3,4,5,6,null,7]",
+      "expectedOutput": "true"
     }
   ],
   "codeStubs": {
-    "python": "class Solution:\n    def isBalanced(self, root: Optional[TreeNode]) -> bool:\n        # Your code here\n        pass",
-    "cpp": "class Solution {\npublic:\n    bool isBalanced(TreeNode* root) {\n        // Your code here\n    }\n};",
-    "go": "func isBalanced(root *TreeNode) bool {\n    // Your code here\n}"
-  },
-  "submissions": [
-    {
-      "id": "sub-001",
-      "status": "Accepted",
-      "language": "python",
-      "timestamp": "2026-04-20T14:32:00Z",
-      "runtime": "42ms",
-      "memory": "16.3 MB"
-    },
-    {
-      "id": "sub-002",
-      "status": "Wrong Answer",
-      "language": "go",
-      "timestamp": "2026-04-19T09:15:00Z",
-      "runtime": "5ms",
-      "memory": "14.2 MB"
-    },
-    {
-      "id": "sub-003",
-      "status": "Time Limit Exceeded",
-      "language": "cpp",
-      "timestamp": "2026-04-18T22:07:00Z",
-      "runtime": "N/A",
-      "memory": "N/A"
-    }
-  ]
+    "python": "# TreeNode: val, left, right. No branch is None.\ndef grows_evenly(root: TreeNode | None) -> bool:\n    # Your code here\n    pass",
+    "cpp": "// struct TreeNode { int val; TreeNode* left; TreeNode* right; };\nbool growsEvenly(TreeNode* root) {\n    // Your code here\n    return false;\n}",
+    "go": "// type TreeNode struct { Val int; Left, Right *TreeNode }\nfunc growsEvenly(root *TreeNode) bool {\n    // Your code here\n    return false\n}"
+  }
 }

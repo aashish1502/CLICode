@@ -1,0 +1,83 @@
+# Builds a release and publishes it. See RELEASING.md.
+version: 2
+project_name: clicode
+
+builds:
+  - main: .
+    binary: clicode
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip] # winget needs one
+
+checksum:
+  name_template: checksums.txt
+
+nfpms:
+  - package_name: clicode
+    formats: [deb]
+    homepage: https://github.com/aashish1502/CLICode
+    description: Practise coding problems in your terminal, with Vim keys
+    license: MIT
+    maintainer: Aashish <aashish1502@users.noreply.github.com>
+    section: utils
+    bindir: /usr/bin
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/clicode/copyright
+
+# Nothing is sent to Homebrew or winget without PUBLISH_TOKEN, nor for a test
+# version such as v0.1.0-rc1.
+homebrew_casks:
+  - name: clicode
+    homepage: https://github.com/aashish1502/CLICode
+    description: Practise coding problems in your terminal, with Vim keys
+    skip_upload: '{{ if index .Env "PUBLISH_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: aashish1502
+      name: homebrew-tap
+      token: '{{ index .Env "PUBLISH_TOKEN" }}'
+    hooks:
+      post:
+        # The app is not signed with a paid Apple certificate, so macOS would
+        # refuse to open it. Remove this once it is.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/clicode"]
+          end
+
+winget:
+  - name: CLICode
+    publisher: aashish1502
+    package_identifier: aashish1502.CLICode
+    publisher_url: https://github.com/aashish1502
+    publisher_support_url: https://github.com/aashish1502/CLICode/issues
+    homepage: https://github.com/aashish1502/CLICode
+    license: MIT
+    license_url: https://github.com/aashish1502/CLICode/blob/main/LICENSE
+    short_description: Practise coding problems in your terminal, with Vim keys
+    tags: [cli, tui, terminal, vim, practice]
+    skip_upload: '{{ if index .Env "PUBLISH_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: aashish1502
+      name: winget-pkgs
+      branch: "clicode-{{ .Version }}"
+      token: '{{ index .Env "PUBLISH_TOKEN" }}'
+      pull_request:
+        enabled: true
+        base: { owner: microsoft, name: winget-pkgs, branch: master }
+
+release:
+  prerelease: auto
+
+changelog:
+  use: github-native

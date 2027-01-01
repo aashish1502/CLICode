@@ -16,7 +16,7 @@ func manyProblems(n int) []models.ProblemListItem {
 	items := make([]models.ProblemListItem, n)
 	for i := range items {
 		items[i] = models.ProblemListItem{
-			Id: i + 1, Title: fmt.Sprintf("Problem-%d-", i+1), Difficulty: "Easy", Platform: "LeetCode",
+			Id: i + 1, Title: fmt.Sprintf("Problem-%d-", i+1), Difficulty: "Easy", Platform: "Sample",
 		}
 	}
 	return items

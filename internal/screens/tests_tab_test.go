@@ -21,7 +21,7 @@ func openTests(t *testing.T, keys ...string) ProblemScreen {
 
 func TestTShowsTheTestsBesideTheCode(t *testing.T) {
 	v := ansi.Strip(openTests(t).View())
-	for _, want := range []string{"TEST 1", "[2,7,11,15]", "class Solution"} {
+	for _, want := range []string{"TEST 1", "[12,5,30,8]", "def find_pair"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}
@@ -48,7 +48,7 @@ func TestTabCyclesThroughEveryTab(t *testing.T) {
 func TestEditingATest(t *testing.T) {
 	s := openTests(t, "j", "i", "9", "q", "tab", "m", "esc")
 
-	want := models.TestCase{Input: "[3,2,4]\n69q", ExpectedOutput: "[1,2]m"}
+	want := models.TestCase{Input: "[4,9,4]\n89q", ExpectedOutput: "[0,2]m"}
 	if got := s.tests.test(1); got != want {
 		t.Errorf("edited test = %+v, want %+v", got, want)
 	}
@@ -69,7 +69,7 @@ func TestAnUnchangedTestIsNotMarkedEdited(t *testing.T) {
 func TestPastingIntoATestKeepsItsLines(t *testing.T) {
 	m, _ := openTests(t, "i", "tab").Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\r1\r2"), Paste: true})
 	s := press(t, m.(ProblemScreen), "esc")
-	if got := s.tests.test(0).ExpectedOutput; got != "[0,1]\n1\n2" {
+	if got := s.tests.test(0).ExpectedOutput; got != "[0,3]\n1\n2" {
 		t.Errorf("expected output = %q", got)
 	}
 }

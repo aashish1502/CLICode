@@ -1,41 +1,74 @@
 {
   "id": 3,
-  "title": "Longest Substring Without Repeating Characters",
+  "title": "Longest Run Without a Repeat",
   "difficulty": "Medium",
-  "platform": "LeetCode",
-  "tags": ["Sliding Window", "Hash Table", "String"],
-  "description": "Given a string s, find the length of the longest substring without repeating characters.",
+  "platform": "Sample",
+  "tags": [
+    "Sliding Window",
+    "Hash Table",
+    "String"
+  ],
+  "description": "A keyboard test records every key pressed, in order, as the text keys.\n\nFind the longest stretch of presses in a row in which no key was pressed twice, and return how many presses it has. Capital and small letters count as different keys.",
   "examples": [
     {
-      "input": "s = \"abcabcbb\"",
+      "input": "keys = \"banana\"",
       "output": "3",
-      "explanation": "The answer is \"abc\", with the length of 3."
+      "explanation": "\"ban\" is the longest. After it, the next a and n repeat."
     },
     {
-      "input": "s = \"bbbbb\"",
+      "input": "keys = \"zzz\"",
       "output": "1",
-      "explanation": "The answer is \"b\", with the length of 1."
+      "explanation": "Any two presses in a row repeat z."
     },
     {
-      "input": "s = \"pwwkew\"",
-      "output": "3",
-      "explanation": "The answer is \"wke\", with the length of 3."
+      "input": "keys = \"code golf\"",
+      "output": "7",
+      "explanation": "\"de golf\" has 7 different keys, counting the space."
     }
   ],
   "constraints": [
-    "0 <= s.length <= 5 * 10^4",
-    "s consists of English letters, digits, symbols and spaces."
+    "0 to 50,000 presses",
+    "Letters, digits, symbols and spaces"
   ],
+  "signature": {
+    "name": "longest_run",
+    "params": [
+      {
+        "name": "keys",
+        "type": "string"
+      }
+    ],
+    "returns": "int"
+  },
   "testCases": [
-    { "input": "abcabcbb", "expectedOutput": "3" },
-    { "input": "bbbbb", "expectedOutput": "1" },
-    { "input": "pwwkew", "expectedOutput": "3" },
-    { "input": "", "expectedOutput": "0" }
+    {
+      "input": "\"banana\"",
+      "expectedOutput": "3"
+    },
+    {
+      "input": "\"zzz\"",
+      "expectedOutput": "1"
+    },
+    {
+      "input": "\"code golf\"",
+      "expectedOutput": "7"
+    },
+    {
+      "input": "\"\"",
+      "expectedOutput": "0"
+    },
+    {
+      "input": "\"abBA\"",
+      "expectedOutput": "4"
+    },
+    {
+      "input": "\"a1b2a3c4\"",
+      "expectedOutput": "7"
+    }
   ],
   "codeStubs": {
-    "python": "class Solution:\n    def lengthOfLongestSubstring(self, s: str) -> int:\n        # Your code here\n        pass",
-    "cpp": "class Solution {\npublic:\n    int lengthOfLongestSubstring(string s) {\n        // Your code here\n    }\n};",
-    "go": "func lengthOfLongestSubstring(s string) int {\n    // Your code here\n}"
-  },
-  "submissions": []
+    "python": "def longest_run(keys: str) -> int:\n    # Your code here\n    pass",
+    "cpp": "int longestRun(string keys) {\n    // Your code here\n    return 0;\n}",
+    "go": "func longestRun(keys string) int {\n    // Your code here\n    return 0\n}"
+  }
 }

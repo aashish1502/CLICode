@@ -142,7 +142,7 @@ func TestDraggingPastTheBottomScrolls(t *testing.T) {
 		s = mouse(s, tea.MouseActionMotion, 49, 9)
 	}
 	mouse(s, tea.MouseActionRelease, 49, 9)
-	if !strings.Contains(clip.text, "CONSTRAINTS") || !strings.HasPrefix(clip.text, "Given") {
+	if !strings.Contains(clip.text, "CONSTRAINTS") || !strings.HasPrefix(clip.text, "You have") {
 		t.Errorf("did not copy the whole description: %q", clip.text)
 	}
 }

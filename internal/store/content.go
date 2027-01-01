@@ -22,6 +22,11 @@ var ErrNotFound = errors.New("problem not found")
 // function -- solutions, progress, submissions. A content refresh cannot reach
 // them, which is the guarantee that makes re-fetching safe.
 func (d *DB) PutProblem(ctx context.Context, p *models.Problem) error {
+	return d.putProblem(ctx, p, time.Now().Unix())
+}
+
+// putProblem takes when the problem was fetched, or 0 for one that is built in.
+func (d *DB) putProblem(ctx context.Context, p *models.Problem, fetchedAt int64) error {
 	if p == nil {
 		return errors.New("store: nil problem")
 	}
@@ -37,7 +42,7 @@ func (d *DB) PutProblem(ctx context.Context, p *models.Problem) error {
 				difficulty  = excluded.difficulty,
 				description = excluded.description,
 				fetched_at  = excluded.fetched_at`,
-			p.ID, p.Title, p.Platform, p.Difficulty, p.Description, time.Now().Unix())
+			p.ID, p.Title, p.Platform, p.Difficulty, p.Description, fetchedAt)
 		if err != nil {
 			return fmt.Errorf("writing problem %d: %w", p.ID, err)
 		}

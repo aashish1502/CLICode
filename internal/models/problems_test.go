@@ -13,7 +13,7 @@ func complete() Problem {
 	return Problem{
 		ID:          1,
 		Title:       "Two Sum",
-		Platform:    "leetcode",
+		Platform:    "Sample",
 		Difficulty:  "Easy",
 		Description: "Find two numbers that add up to target.",
 		Examples:    []Example{{Input: "[2,7], 9", Output: "[0,1]"}},

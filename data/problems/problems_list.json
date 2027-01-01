@@ -1,156 +1,127 @@
 [
   {
     "id": 1,
-    "title": "Two Sum",
+    "title": "Pair With a Total",
     "difficulty": "Easy",
-    "tags": ["Array", "Hash Table"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/two-sum/",
-    "solved": true,
-    "attempts": 1,
-    "time_taken_minutes": 10,
-    "date_solved": "2026-03-01",
-    "review": false,
-    "notes": "Use hashmap to store complement."
+    "tags": [
+      "Array",
+      "Hash Table"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 2,
-    "title": "Valid Parentheses",
+    "title": "Matching Brackets",
     "difficulty": "Easy",
-    "tags": ["Stack", "String"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/valid-parentheses/",
-    "solved": true,
-    "attempts": 1,
-    "time_taken_minutes": 8,
-    "date_solved": "2026-03-01",
-    "review": false,
-    "notes": "Classic stack push/pop problem."
+    "tags": [
+      "Stack",
+      "String"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 3,
-    "title": "Longest Substring Without Repeating Characters",
+    "title": "Longest Run Without a Repeat",
     "difficulty": "Medium",
-    "tags": ["Sliding Window", "Hash Table"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/longest-substring-without-repeating-characters/",
-    "solved": false,
-    "attempts": 2,
-    "time_taken_minutes": 30,
-    "date_solved": null,
-    "review": true,
-    "notes": "Need to revisit sliding window logic."
+    "tags": [
+      "Sliding Window",
+      "Hash Table",
+      "String"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 4,
-    "title": "Merge Intervals",
+    "title": "Combine Bookings",
     "difficulty": "Medium",
-    "tags": ["Array", "Sorting"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/merge-intervals/",
-    "solved": false,
-    "attempts": 1,
-    "time_taken_minutes": 20,
-    "date_solved": null,
-    "review": true,
-    "notes": "Sort by start time before merging."
+    "tags": [
+      "Array",
+      "Sorting"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 5,
-    "title": "Binary Tree Inorder Traversal",
+    "title": "Read a Tree Left to Right",
     "difficulty": "Easy",
-    "tags": ["Tree", "DFS", "Stack"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/binary-tree-inorder-traversal/",
-    "solved": true,
-    "attempts": 1,
-    "time_taken_minutes": 12,
-    "date_solved": "2026-03-02",
-    "review": false,
-    "notes": "Recursive or iterative stack both work."
+    "tags": [
+      "Tree",
+      "DFS",
+      "Stack"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 6,
-    "title": "Maximum Subarray",
+    "title": "Best Streak",
     "difficulty": "Medium",
-    "tags": ["Array", "Dynamic Programming"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/maximum-subarray/",
-    "solved": true,
-    "attempts": 2,
-    "time_taken_minutes": 15,
-    "date_solved": "2026-03-02",
-    "review": false,
-    "notes": "Kadane's algorithm."
+    "tags": [
+      "Array",
+      "Dynamic Programming"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 7,
-    "title": "Climbing Stairs",
+    "title": "Paving a Path",
     "difficulty": "Easy",
-    "tags": ["Dynamic Programming"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/climbing-stairs/",
-    "solved": true,
-    "attempts": 1,
-    "time_taken_minutes": 7,
-    "date_solved": "2026-03-03",
-    "review": false,
-    "notes": "Fibonacci DP."
+    "tags": [
+      "Dynamic Programming",
+      "Math"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 8,
-    "title": "Course Schedule",
+    "title": "Can It Be Built?",
     "difficulty": "Medium",
-    "tags": ["Graph", "Topological Sort"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/course-schedule/",
-    "solved": false,
-    "attempts": 1,
-    "time_taken_minutes": 35,
-    "date_solved": null,
-    "review": true,
-    "notes": "Graph cycle detection."
+    "tags": [
+      "Graph",
+      "Topological Sort"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 9,
-    "title": "Number of Islands",
+    "title": "Count the Garden Beds",
     "difficulty": "Medium",
-    "tags": ["DFS", "Matrix"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/number-of-islands/",
-    "solved": false,
-    "attempts": 1,
-    "time_taken_minutes": 25,
-    "date_solved": null,
-    "review": true,
-    "notes": "Flood fill with DFS/BFS."
+    "tags": [
+      "DFS",
+      "BFS",
+      "Matrix"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 10,
-    "title": "LRU Cache",
+    "title": "Forgetful Cache",
     "difficulty": "Hard",
-    "tags": ["Hash Table", "Linked List", "Design"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/lru-cache/",
-    "solved": false,
-    "attempts": 0,
-    "time_taken_minutes": 0,
-    "date_solved": null,
-    "review": true,
-    "notes": "Use hashmap + doubly linked list."
+    "tags": [
+      "Hash Table",
+      "Linked List",
+      "Design"
+    ],
+    "platform": "Sample",
+    "url": ""
   },
   {
     "id": 110,
-    "title": "Balanced Binary Tree",
+    "title": "Evenly Grown Tree",
     "difficulty": "Easy",
-    "tags": ["Tree", "DFS", "Recursion"],
-    "platform": "LeetCode",
-    "url": "https://leetcode.com/problems/balanced-binary-tree/",
-    "solved": false,
-    "attempts": 0,
-    "time_taken_minutes": 0,
-    "date_solved": null,
-    "review": false,
-    "notes": "Check height difference of subtrees recursively."
+    "tags": [
+      "Tree",
+      "DFS"
+    ],
+    "platform": "Sample",
+    "url": ""
   }
 ]

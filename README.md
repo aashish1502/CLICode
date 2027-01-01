@@ -3,12 +3,13 @@
 A retro terminal app for solving competitive programming problems with Vim keys: read the problem, write the code and edit the test cases without leaving the terminal.
 
 ```
- CLICODE › Two Sum   Easy                                        Python ● UNSAVED
+ CLICODE › Pair With a Total   Easy                             Python ● UNSAVED
+
 ┌─[ PROBLEM ]─ TESTS ─ SUBMISSIONS ────┐╔═ EDITOR ═════════════════════════════╗
-│ Given an array of integers nums and  │║  1 class Solution:                   ║
-│ an integer target, return indices of │║  2     def twoSum(self, nums: List[i…║
-│ the two numbers such that they add   │║  3         seen = {}                 ║
-│ up to target.                        │║ ~                                    ║
+│ You have a gift card worth total, and│║  1 def find_pair(prices: list[int], …║
+│ you want to use up all of it by      │║  2     seen = {}                     ║
+│ buying exactly two items.            │║  3     for i, price in enumerate(pri…║
+│                                      │║ ~                                    ║
 └───────────────────────────────── 0% ─┘╚═══════════════════════════════ 3:18 ═╝
   INSERT    esc NORMAL MODE                                  AUTOSAVED 14:03:22
 ```
@@ -40,6 +41,8 @@ go build -o clicode .
 ```
 
 During development, use `go run .` and `go test ./...`.
+
+Every pull request is tested on macOS, Linux and Windows. [RELEASING.md](RELEASING.md) covers how a version is published.
 
 ## Keys
 
@@ -187,7 +190,7 @@ Three rules keep this manageable:
 
 ## Planned
 
-- [ ] API client. A separate service will talk to LeetCode and Codeforces; CLICode will only talk to that service
+- [ ] API client. Problems, login and submissions will come from a separate service
 - [ ] Login, with submitted code synced between machines
 - [ ] Running code against the test cases
 - [ ] Submitting solutions
