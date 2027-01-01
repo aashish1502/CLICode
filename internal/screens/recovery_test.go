@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -136,7 +137,7 @@ func TestQuittingAtTheRecoveryScreenAsksAgainNextTime(t *testing.T) {
 
 // The run belongs to a live process: another CLICode window.
 func TestAnotherOpenWindowIsNotACrash(t *testing.T) {
-	r := passTitle(t, afterCrash(t, 1)) // process 1 always exists
+	r := passTitle(t, afterCrash(t, os.Getppid())) // what started the tests is still running
 	if _, ok := visible(t, r).(MenuScreen); !ok {
 		t.Errorf("visible screen is %T, want the menu", visible(t, r))
 	}
