@@ -1,0 +1,27 @@
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Fri, 01 Jan 2027 02:53:43 +0000
+Label: CLICode
+Origin: CLICode
+Suite: stable
+MD5Sum:
+ b38ae03aeb1e5b746d2fc8111535b1b7              644 main/binary-amd64/Packages
+ da39e86c4a716caec1794ed15b8b0f33              468 main/binary-amd64/Packages.gz
+ 6ca91099e29688b3edcf3951a9c856a9              644 main/binary-arm64/Packages
+ 6eb0de203f07563babe21bcc11c6040f              468 main/binary-arm64/Packages.gz
+SHA1:
+ 384f674d9852d78e98db151f1db947956258e7a7              644 main/binary-amd64/Packages
+ c8f1eadab95edffaa4b4d3eb0f41d6b0f1646b42              468 main/binary-amd64/Packages.gz
+ cdd722a925c48b745395511f665ce7eb8c049380              644 main/binary-arm64/Packages
+ a18cde761c7ad557aa739aa35208f3d8aae58fbf              468 main/binary-arm64/Packages.gz
+SHA256:
+ 44532123c50dafada353d6b784828519bd3910276ffe6470acffb1378beacbfd              644 main/binary-amd64/Packages
+ 6d81b83e71669184d90057dcfd1a0c2f1ce5524e83a752b683017ccea43cbc33              468 main/binary-amd64/Packages.gz
+ 1085a6e2eb6987c2d83cbb171c84d8d43602cc6f4e9be8584e5cc42b8fb5ad24              644 main/binary-arm64/Packages
+ ed08262681bdbf66857be236ec3f89c74d2fa126df4ebca366c99c85e46b5dfc              468 main/binary-arm64/Packages.gz
+SHA512:
+ 38c27622ebcb601e57a4abcd02ddeed09798340ca27b8940301fce608cf60b053fe339ae7f1f6fd537ca56db05cede190416436cc458c873f9b02c5d662e2f49              644 main/binary-amd64/Packages
+ 7dffcc7f655d494a7a4bfb6469278e736a1d883dada4693c7ad9895f7685c4003bbae16e5ad34bb676e2e6a31eeb74bc0e876612654fd7b2c41c2144eacd21e6              468 main/binary-amd64/Packages.gz
+ 140c75c0941350103304f2982f3bae88e1d61b51c816b7f69a0b0f24bde5aa8e151c04f708d93183f1b8d6fae1dede7d5a55f455a20dc473e4b8b9de0391eaaf              644 main/binary-arm64/Packages
+ 355d4c22fec819968b223c5275e51fced3a4edc2c4125939f971bc457a924c09ef193abf333c676970b025ea865ecd420ccb4628ba32d07c3f09908f9a29eeaf              468 main/binary-arm64/Packages.gz

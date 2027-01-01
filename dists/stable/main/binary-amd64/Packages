@@ -1,0 +1,16 @@
+Package: clicode
+Architecture: amd64
+Version: 0.1.1
+Priority: optional
+Section: utils
+Maintainer: Aashish <aashish1502@users.noreply.github.com>
+Installed-Size: 12505
+Filename: pool/clicode_0.1.1_linux_amd64.deb
+Size: 4793596
+MD5sum: 309a7d98b6353dbb814e4f37dd519002
+SHA1: a9636230aae80269519a6b4a041e3db6e274691e
+SHA256: 49aed6620735213b5f774a63203b383dd6090913706f0a085f7bb2f20040e621
+SHA512: 6c3d8256300838cad2bd945e41cd0aba02ce3bbf3b381edf732a67a74882b0b2ee1e96121b84177eece228c549b2b5e9477f95b568c38b96f710cd83728fb698
+Homepage: https://github.com/aashish1502/CLICode
+Description: Practise coding problems in your terminal, with Vim keys
+
