@@ -76,11 +76,11 @@ func (d *DB) reseed(ctx context.Context, seed fs.FS) error {
 	}
 
 	for _, item := range items {
-		fetched, err := d.fetched(ctx, item.Id)
+		listed, err := d.listed(ctx, item.Id)
 		if err != nil {
 			return err
 		}
-		if fetched {
+		if listed {
 			continue
 		}
 
@@ -97,21 +97,22 @@ func (d *DB) reseed(ctx context.Context, seed fs.FS) error {
 			log.Printf("seed: skipping problem %d: %v", item.Id, err)
 			continue
 		}
-		if err := d.putProblem(ctx, p, 0); err != nil {
+		if err := d.PutProblem(ctx, p); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// fetched reports whether a problem is stored and came from the server.
-func (d *DB) fetched(ctx context.Context, id int) (bool, error) {
-	var at int64
-	err := d.db.QueryRowContext(ctx, "SELECT fetched_at FROM problems WHERE id = ?", id).Scan(&at)
+// listed reports whether the server has told us about a problem. Then it, and not
+// the copy in the app, has the last word.
+func (d *DB) listed(ctx context.Context, id int) (bool, error) {
+	var epoch string
+	err := d.db.QueryRowContext(ctx, "SELECT epoch FROM problems WHERE id = ?", id).Scan(&epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	return at != 0, err
+	return epoch != "", err
 }
 
 // readSeedProblem parses one <id>.json from the seed set.

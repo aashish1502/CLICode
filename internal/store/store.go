@@ -27,7 +27,14 @@ type Store interface {
 	List(ctx context.Context) ([]models.ProblemListItem, error)
 	Problem(ctx context.Context, id int) (*models.Problem, error)
 
-	// Catalog writes -- used by seeding now, by the API client later.
+	// What the server offers, and the copies of it kept here.
+	SyncPoint(ctx context.Context) (epoch string, cursor int64, err error)
+	ApplyIndex(ctx context.Context, page models.IndexPage) error
+	Copy(ctx context.Context, id int) (models.Copy, error)
+	PutDownload(ctx context.Context, p *models.Download) error
+	DropOldContent(ctx context.Context, keep int) error
+
+	// Catalog writes -- used by seeding.
 	PutProblem(ctx context.Context, p *models.Problem) error
 	PutListItem(ctx context.Context, item models.ProblemListItem) error
 	Count(ctx context.Context) (int, error)

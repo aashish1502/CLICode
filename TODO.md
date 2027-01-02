@@ -17,8 +17,8 @@ The API group starts with agreeing on it, because most of the rest depends on th
 
 ## API and accounts
 
-- [ ] Agree on the API's requests and responses
-- [ ] Download problems from the API and keep them locally
+- [x] Agree on the API's requests and responses
+- [x] Download problems from the API and keep them locally
 - [ ] Log in
 - [ ] Sync submitted code between machines
 - [ ] Submit solutions, keeping the draft when offline

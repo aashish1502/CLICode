@@ -1,8 +1,8 @@
 // Package catalog is the only data API the screens see.
 //
-// It decides where a problem comes from -- the local SQLite store today, a
-// server later -- so no screen ever learns that a network exists. That is what
-// lets the client ship and run before the API does.
+// It decides where a problem comes from: the local SQLite store, and a server
+// that fills it if one is set. Only Sync and Download use the network, so
+// everything else answers at once.
 //
 // It also guarantees the app starts. If the database cannot be opened at all,
 // Open falls back to a read-only catalog served straight from the embedded seed
@@ -16,6 +16,7 @@ import (
 	"os"
 
 	"github.com/aashish1502/clicode/data"
+	"github.com/aashish1502/clicode/internal/api"
 	"github.com/aashish1502/clicode/internal/loader"
 	"github.com/aashish1502/clicode/internal/models"
 	"github.com/aashish1502/clicode/internal/store"
@@ -25,6 +26,17 @@ import (
 type Catalog interface {
 	List(ctx context.Context) ([]models.ProblemListItem, error)
 	Problem(ctx context.Context, id int) (*models.Problem, error)
+
+	// Copy says whether Problem has the text, and the latest version of it.
+	Copy(ctx context.Context, id int) (models.Copy, error)
+
+	// Online reports whether a server is set, not whether it answers.
+	Online() bool
+
+	// Sync finds out which problems were added, changed or withdrawn, and
+	// Download gets the text of one. Both can take as long as ctx allows.
+	Sync(ctx context.Context) (changed bool, err error)
+	Download(ctx context.Context, id int) (*models.Problem, error)
 
 	// Solutions returns every saved buffer for a problem, keyed by language.
 	Solutions(ctx context.Context, problemID int) (map[string]string, error)
@@ -60,20 +72,21 @@ type Catalog interface {
 	Close() error
 }
 
-// Open returns the catalog the app should use.
+// Open returns the catalog the app should use. The server is an address, or
+// empty to work without one.
 //
 // It never returns an error: a database that will not open degrades to the
 // read-only seed rather than stopping the app. The reason is logged.
-func Open() Catalog {
+func Open(server string) Catalog {
 	path, err := store.DefaultPath()
 	if err != nil {
 		log.Printf("catalog: no home directory (%v); running from the embedded seed, saves will not persist", err)
 		return seedOnly{}
 	}
-	return openAt(path)
+	return openAt(path, server)
 }
 
-func openAt(path string) Catalog {
+func openAt(path, server string) Catalog {
 	db, err := store.Open(path)
 	if err != nil {
 		log.Printf("catalog: cannot open %s (%v); running from the embedded seed, saves will not persist", path, err)
@@ -90,23 +103,21 @@ func openAt(path string) Catalog {
 		// Drafts still work; only noticing a crash of this run does not.
 		log.Printf("catalog: %v", err)
 	}
-	return &local{db: db, runID: runID}
+	return &local{db: db, runID: runID, server: connect(server)}
 }
 
-// local is the normal case: everything served from SQLite.
+// local is the normal case: everything served from SQLite. See server.go for how
+// it is kept up to date.
 type local struct {
-	db    *store.DB
-	runID int64
+	db     *store.DB
+	runID  int64
+	server *api.Client // nil if none is set
 
 	interrupted []int64 // runs found by Interrupted and not yet resolved
 }
 
 func (l *local) List(ctx context.Context) ([]models.ProblemListItem, error) {
 	return l.db.List(ctx)
-}
-
-func (l *local) Problem(ctx context.Context, id int) (*models.Problem, error) {
-	return l.db.Problem(ctx, id)
 }
 
 func (l *local) Solutions(ctx context.Context, problemID int) (map[string]string, error) {

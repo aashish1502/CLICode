@@ -161,6 +161,25 @@ func (s *stack) deliverAll(msg tea.Msg) {
 	}
 }
 
+// drop forgets a screen that is not the visible one.
+func (s *stack) drop(k Key) {
+	s.uncache(k)
+	if i := s.indexOf(k); i >= 0 && i < len(s.frames)-1 {
+		s.frames = append(s.frames[:i], s.frames[i+1:]...)
+	}
+}
+
+// replace swaps the model of a screen, wherever it is.
+func (s *stack) replace(k Key, m tea.Model) {
+	for _, frames := range [][]frame{s.frames, s.cache} {
+		for i := range frames {
+			if frames[i].key == k {
+				frames[i].model = m
+			}
+		}
+	}
+}
+
 // problems returns every problem screen that exists, cached ones included.
 func (s *stack) problems() []ProblemScreen {
 	var out []ProblemScreen

@@ -45,7 +45,9 @@ func TestAnUpdateReplacesTheBuiltInProblemsOnly(t *testing.T) {
 	must(err)
 	must(db.SaveDrafts(ctx, run, 1, drafts))
 	must(db.SavePositions(ctx, 1, map[string]models.Position{"go": at}))
-	must(db.PutProblem(ctx, &models.Problem{ID: 2, Title: "from the server"}))
+	must(db.PutDownload(ctx, &models.Download{Problem: models.Problem{ID: 2, Title: "from the server"}, Epoch: "a", Version: 1}))
+
+	must(db.ApplyIndex(ctx, models.IndexPage{Epoch: "a", Cursor: 1, Problems: []models.IndexEntry{{ID: 2, Version: 1, Title: "from the server"}}}))
 
 	must(db.Seed(ctx, seedFiles("new")))
 	if title(1) != "new" || title(2) != "from the server" {

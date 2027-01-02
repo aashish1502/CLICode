@@ -83,6 +83,16 @@ type ProblemScreen struct {
 	// can say so instead of appearing to work.
 	writable bool
 
+	// have is what this computer has of the problem's text, and why is the
+	// reason a download failed.
+	have models.Copy
+	why  string
+
+	// waiting is what to build the screen from once the download that start
+	// began is over. The screen has no problem until then.
+	waiting *ProblemArgs
+	start   tea.Cmd
+
 	// picker is the modal language list, opened with ctrl+l.
 	picker languagePicker
 
@@ -138,9 +148,18 @@ type ProblemArgs struct {
 
 	// Completion says when the editor suggests words, and which.
 	Completion editor.Completion
+
+	// Have is what Problem is missing, if anything. Why says how getting the
+	// rest failed, and Waiting that it is still being tried.
+	Have    models.Copy
+	Why     string
+	Waiting bool
 }
 
 func NewProblemScreen(a ProblemArgs) ProblemScreen {
+	if a.Waiting {
+		return ProblemScreen{waiting: &a, width: a.Width, height: a.Height}
+	}
 	s := ProblemScreen{
 		activePane: problemPane,
 		langEdits:  make(map[string]string),
@@ -155,6 +174,8 @@ func NewProblemScreen(a ProblemArgs) ProblemScreen {
 		writable:   a.Writable,
 		clipboard:  a.Clipboard,
 		completion: a.Completion,
+		have:       a.Have,
+		why:        a.Why,
 	}
 	for lang, code := range a.Saved {
 		s.savedCode[lang] = editor.NormalizeNewlines(code)
@@ -232,7 +253,11 @@ func (s ProblemScreen) resize() ProblemScreen {
 
 	w, h := layout.Inner(problemWidth, bodyHeight)
 	s.problemDescription.Width, s.problemDescription.Height = w, h
-	s.problemDescription.SetContent(describe(s.problem, w))
+	if s.hasText() {
+		s.problemDescription.SetContent(describe(s.problem, w))
+	} else {
+		s.problemDescription.SetContent(s.describeMissing(w))
+	}
 	s.tests = s.tests.resize(w, h)
 	s.submissions.Width, s.submissions.Height = w, h
 	s.submissions.SetContent(describeSubmissions(s.problem.Submissions, w))
@@ -279,7 +304,11 @@ func (s ProblemScreen) drafts() models.Drafts {
 		if s.unsaved() {
 			d.Code[s.language] = s.codeEditor.Value()
 		}
-		d.Tests = s.tests.withFields()
+		// Without the test cases there is nothing to show edits to them on, but
+		// they are still the user's.
+		if s.hasText() {
+			d.Tests = s.tests.withFields()
+		}
 	}
 	return d
 }
@@ -407,10 +436,19 @@ func (s ProblemScreen) save() (ProblemScreen, tea.Cmd) {
 	}
 }
 
-func (s ProblemScreen) Init() tea.Cmd { return nil }
+func (s ProblemScreen) Init() tea.Cmd { return s.start }
 
 func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if s.waiting != nil {
+		return s.updateWaiting(msg)
+	}
 	switch msg := msg.(type) {
+	case problemOutdatedMsg:
+		if s.hasText() {
+			s.have = models.CopyOutdated
+		}
+		return s, nil
+
 	case tea.WindowSizeMsg:
 		s.width = msg.Width
 		s.height = msg.Height
@@ -608,6 +646,12 @@ func (s ProblemScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, nil
 		case "ctrl+l":
 			return s.openLanguagePicker(), nil
+		case "R":
+			if s.canReload() {
+				id := s.problem.ID
+				return s, func() tea.Msg { return ReloadProblemMsg{ProblemID: id} }
+			}
+			return s, nil
 		}
 		return s.updateTab(msg)
 
@@ -690,6 +734,9 @@ func (s ProblemScreen) View() string {
 	if s.err != nil {
 		return s.renderError()
 	}
+	if s.waiting != nil {
+		return s.waitingView()
+	}
 	if !s.ready {
 		return "Loading problem..."
 	}
@@ -703,9 +750,12 @@ func (s ProblemScreen) View() string {
 func (s ProblemScreen) header() string {
 	left := " " + design.Help.Render("CLICODE ›") + " " + design.Title.Render(s.problem.Title) +
 		"   " + diffStyle(s.problem.Difficulty)
+	if s.have == models.CopyOutdated {
+		left += "   " + design.ListCursor.Render("OUT OF DATE")
+	}
 
 	lang := languages.Get(s.language).DisplayName
-	if _, ok := s.problem.GetCodeStub(s.language); !ok {
+	if _, ok := s.problem.GetCodeStub(s.language); !ok && s.hasText() {
 		lang += design.Help.Render(" · no starter code")
 	}
 	if s.unsaved() {
@@ -816,6 +866,9 @@ func (s ProblemScreen) footerLeft(width int) string {
 		hints = []string{"j/k select", "i edit", "r reset", "l editor", "esc problem", "tab next tab", "q back", "m menu"}
 	case s.activePane == problemPane:
 		hints = []string{"j/k scroll", "l editor", "q back", "t tests", "tab next tab", "^L language", "m menu"}
+		if s.canReload() {
+			hints = append([]string{"R download"}, hints...)
+		}
 	case !s.codeEditor.Focused():
 		hints = []string{"enter edit", "h problem", ":w save", "t tests", "^L language", "q back", "m menu"}
 	case s.codeEditor.Inserting():

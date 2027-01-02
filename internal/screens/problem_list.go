@@ -27,6 +27,11 @@ type ProblemListScreen struct {
 	width         int
 	height        int
 	err           error
+
+	// online is whether there is a server to ask, and note how asking it went.
+	online  bool
+	syncing bool
+	note    string
 }
 
 // NewProblemListScreen renders a list the router has already fetched. The
@@ -129,7 +134,16 @@ func (s ProblemListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.cursor += wheel(msg)
 		return s.clamp(), nil
 
+	case syncStateMsg:
+		s.syncing, s.note = msg.Syncing, msg.Note
+		return s, nil
+
+	case listChangedMsg:
+		s.problems, s.err = msg.Problems, nil
+		return s.search(s.query), nil // the same search, on the same problem
+
 	case tea.KeyMsg:
+		s.note = ""
 		if s.searching {
 			return s.updateSearch(msg), nil
 		}
@@ -149,6 +163,11 @@ func (s ProblemListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if s.err == nil {
 				s.searching = true
 				return s.search(""), nil
+			}
+
+		case "R":
+			if s.online {
+				return s, func() tea.Msg { return SyncMsg{Manual: true} }
 			}
 
 		case "j", "down":
@@ -226,6 +245,11 @@ func (s ProblemListScreen) header() string {
 	if s.err != nil {
 		count = ""
 	}
+	if s.syncing {
+		count = "CHECKING FOR CHANGES  " + count
+	} else if s.note != "" {
+		count = s.note + "  " + count
+	}
 	return layout.Bar(
 		" "+design.Help.Render("CLICODE ›")+" "+design.Title.Render("PROBLEMS"),
 		design.Help.Render(count), s.width)
@@ -265,6 +289,9 @@ func (s ProblemListScreen) footer() string {
 	}
 
 	hints := []string{"j/k move", "enter open", "/ search", "q back", "● last opened", "✓ solved"}
+	if s.online {
+		hints = append(hints[:3:3], append([]string{"R refresh"}, hints[3:]...)...)
+	}
 	left := " "
 	if s.query != "" {
 		left += design.BarKey.Render("/") + s.query + "   "

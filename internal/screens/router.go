@@ -72,6 +72,12 @@ type Router struct {
 	// resolved once at startup. It is static today; when the API supplies it
 	// this becomes a refreshable snapshot rather than a constant.
 	supported []languages.Language
+
+	// syncing is on while the server is being asked for changes, and syncAnswer
+	// while the user is waiting to hear how that went.
+	syncing    bool
+	syncAnswer bool
+	syncedAt   time.Time
 }
 
 // autosaveInterval is the most work an unexpected exit can lose.
@@ -96,7 +102,7 @@ func NewRouter() Router {
 		log.Printf("using default settings: %v", cfgErr)
 	}
 	design.Use(cfg.Theme)
-	data := catalog.Open()
+	data := catalog.Open(cfg.APIURL)
 
 	// "Continue where you left off" is now derived from the progress table --
 	// the most recently opened problem -- rather than a separately stored id
@@ -186,6 +192,9 @@ func (r Router) Close() error {
 
 func (r Router) Init() tea.Cmd {
 	timers := tea.Batch(cursorBlink(), autosaveTick())
+	if r.data.Online() {
+		timers = tea.Batch(timers, func() tea.Msg { return SyncMsg{} })
+	}
 	if m, ok := r.stack.current(); ok {
 		return tea.Batch(m.Init(), timers)
 	}
@@ -355,10 +364,41 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 
 	case NavigateToProblemListMsg:
-		return r.navigate(Key{ID: listScreenID}, Single, func() tea.Model {
+		open := r.stack.push(Key{ID: listScreenID}, Single, func() tea.Model {
 			items, err := r.data.List(context.Background())
-			return NewProblemListScreen(items, err, r.lastProblemID, r.width, r.height)
+			s := NewProblemListScreen(items, err, r.lastProblemID, r.width, r.height)
+			s.online, s.syncing = r.data.Online(), r.syncing
+			return s
 		})
+		r.reveal()
+		if time.Since(r.syncedAt) > syncEvery {
+			open = tea.Batch(open, r.startSync(false))
+		}
+		return r, open
+
+	case SyncMsg:
+		cmd := r.startSync(m.Manual)
+		return r, cmd
+
+	case syncedMsg:
+		r.synced(m)
+		return r, nil
+
+	case problemDownloadedMsg:
+		return r, r.stack.deliver(problemKey(m.ProblemID), m)
+
+	case ReloadProblemMsg:
+		r.autosave()
+		p, ok := r.visibleProblem()
+		if !ok || p.problem.ID != m.ProblemID || !r.data.Online() {
+			return r, nil
+		}
+		if !p.drafts().Equal(r.stored[m.ProblemID].drafts) {
+			return r, nil // it cannot be stored, and the footer says so
+		}
+		screen := r.problemScreen(m.ProblemID)
+		r.stack.replace(problemKey(m.ProblemID), screen)
+		return r, screen.Init()
 
 	case NavigateToProblemMsg:
 		r.lastProblemID = m.ProblemID
@@ -370,54 +410,8 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			log.Printf("could not record problem %d as opened: %v", id, err)
 		}
 
-		return r.navigate(problemKey(id), Single, func() tea.Model {
-			ctx := context.Background()
-
-			problem, err := r.data.Problem(ctx, id)
-
-			// Reopen in the language this problem was last worked in, and with
-			// whatever was saved in each language. Both are best-effort: a
-			// failure here costs the convenience, not the problem.
-			language := r.cfg.DefaultLanguage
-			if last, lerr := r.data.LastLanguage(ctx, id); lerr != nil {
-				log.Printf("could not read the last language for problem %d: %v", id, lerr)
-			} else if last != "" {
-				language = last
-			}
-
-			saved, serr := r.data.Solutions(ctx, id)
-			if serr != nil {
-				log.Printf("could not read saved solutions for problem %d: %v", id, serr)
-				saved = nil
-			}
-
-			drafts, derr := r.data.Drafts(ctx, id)
-			if derr != nil {
-				log.Printf("could not read drafts for problem %d: %v", id, derr)
-			}
-
-			positions, perr := r.data.Positions(ctx, id)
-			if perr != nil {
-				log.Printf("could not read positions for problem %d: %v", id, perr)
-			}
-
-			screen := NewProblemScreen(ProblemArgs{
-				Completion: editor.ParseCompletion(r.cfg.Completion, r.cfg.CompletionWords),
-				Problem:    problem,
-				Err:        err,
-				Width:      r.width,
-				Height:     r.height,
-				Language:   language,
-				Supported:  r.supported,
-				Saved:      saved,
-				Drafts:     drafts,
-				Positions:  positions,
-				Writable:   r.data.Writable(),
-				Clipboard:  editor.SystemClipboard{},
-			})
-			r.stored[id] = storedWork{drafts: drafts, language: screen.language, positions: positions}
-			return screen
-		})
+		r.forgetOutdated(id)
+		return r.navigate(problemKey(id), Single, func() tea.Model { return r.problemScreen(id) })
 
 	case NavigateToSettingsMsg:
 		return r.navigate(Key{ID: settingsScreenID}, Single, func() tea.Model {
@@ -511,6 +505,68 @@ func (r Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, cmd
 	}
 	return r, nil
+}
+
+// problemScreen builds the screen for a problem from what is stored. If the
+// server has a better copy, the screen first waits for that.
+func (r *Router) problemScreen(id int) ProblemScreen {
+	ctx := context.Background()
+
+	problem, err := r.data.Problem(ctx, id)
+
+	// Reopen in the language this problem was last worked in, and with
+	// whatever was saved in each language. Both are best-effort: a
+	// failure here costs the convenience, not the problem.
+	language := r.cfg.DefaultLanguage
+	if last, lerr := r.data.LastLanguage(ctx, id); lerr != nil {
+		log.Printf("could not read the last language for problem %d: %v", id, lerr)
+	} else if last != "" {
+		language = last
+	}
+
+	have := models.CopyCurrent
+	if err == nil {
+		have = r.copyOf(id)
+	}
+	wait := r.data.Online() && (have == models.CopyOutdated || have == models.CopyMissing)
+
+	saved, serr := r.data.Solutions(ctx, id)
+	if serr != nil {
+		log.Printf("could not read saved solutions for problem %d: %v", id, serr)
+		saved = nil
+	}
+
+	drafts, derr := r.data.Drafts(ctx, id)
+	if derr != nil {
+		log.Printf("could not read drafts for problem %d: %v", id, derr)
+	}
+
+	positions, perr := r.data.Positions(ctx, id)
+	if perr != nil {
+		log.Printf("could not read positions for problem %d: %v", id, perr)
+	}
+
+	screen := NewProblemScreen(ProblemArgs{
+		Completion: editor.ParseCompletion(r.cfg.Completion, r.cfg.CompletionWords),
+		Problem:    problem,
+		Err:        err,
+		Width:      r.width,
+		Height:     r.height,
+		Language:   language,
+		Supported:  r.supported,
+		Saved:      saved,
+		Drafts:     drafts,
+		Positions:  positions,
+		Writable:   r.data.Writable(),
+		Clipboard:  editor.SystemClipboard{},
+		Have:       have,
+		Waiting:    wait,
+	})
+	if wait {
+		screen.start = r.download(id, have)
+	}
+	r.stored[id] = storedWork{drafts: drafts, language: screen.language, positions: positions}
+	return screen
 }
 
 func (r Router) View() string {

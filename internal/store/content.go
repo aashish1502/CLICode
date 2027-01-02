@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/aashish1502/clicode/internal/models"
 )
@@ -21,12 +20,23 @@ var ErrNotFound = errors.New("problem not found")
 // is cheaper than working out which ones changed. Note what is NOT in this
 // function -- solutions, progress, submissions. A content refresh cannot reach
 // them, which is the guarantee that makes re-fetching safe.
+//
+// It is for problems that come with the app; PutDownload is for the server's.
 func (d *DB) PutProblem(ctx context.Context, p *models.Problem) error {
-	return d.putProblem(ctx, p, time.Now().Unix())
+	return d.putProblem(ctx, p, content{})
 }
 
-// putProblem takes when the problem was fetched, or 0 for one that is built in.
-func (d *DB) putProblem(ctx context.Context, p *models.Problem, fetchedAt int64) error {
+// content is which text is being stored. It is empty for a built-in problem.
+type content struct {
+	epoch     string
+	version   int64
+	fetchedAt int64
+}
+
+// contentTables hold what only an open problem needs.
+var contentTables = []string{"examples", "problem_constraints", "test_cases", "code_stubs"}
+
+func (d *DB) putProblem(ctx context.Context, p *models.Problem, c content) error {
 	if p == nil {
 		return errors.New("store: nil problem")
 	}
@@ -34,22 +44,27 @@ func (d *DB) putProblem(ctx context.Context, p *models.Problem, fetchedAt int64)
 		// url is preserved: it arrives from the list payload, not this one, and
 		// the two are written independently.
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO problems (id, title, platform, difficulty, description, fetched_at)
-			VALUES (?, ?, ?, ?, ?, ?)
+			INSERT INTO problems (id, title, platform, difficulty, description, fetched_at,
+			                      epoch, version, content_epoch, content_version)
+			VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?7, ?8)
 			ON CONFLICT(id) DO UPDATE SET
 				title       = excluded.title,
 				platform    = excluded.platform,
 				difficulty  = excluded.difficulty,
 				description = excluded.description,
-				fetched_at  = excluded.fetched_at`,
-			p.ID, p.Title, p.Platform, p.Difficulty, p.Description, fetchedAt)
+				fetched_at  = excluded.fetched_at,
+				has_content     = 1,
+				content_epoch   = excluded.content_epoch,
+				content_version = excluded.content_version,
+				-- It can be newer than the index said.
+				version = CASE WHEN problems.epoch = excluded.epoch
+				          THEN MAX(problems.version, excluded.version) ELSE problems.version END`,
+			p.ID, p.Title, p.Platform, p.Difficulty, p.Description, c.fetchedAt, c.epoch, c.version)
 		if err != nil {
 			return fmt.Errorf("writing problem %d: %w", p.ID, err)
 		}
 
-		for _, table := range []string{
-			"problem_tags", "examples", "problem_constraints", "test_cases", "code_stubs",
-		} {
+		for _, table := range append([]string{"problem_tags"}, contentTables...) {
 			if _, err := tx.ExecContext(ctx,
 				"DELETE FROM "+table+" WHERE problem_id = ?", p.ID); err != nil {
 				return fmt.Errorf("clearing %s for problem %d: %w", table, p.ID, err)
@@ -154,7 +169,8 @@ func (d *DB) PutListItem(ctx context.Context, item models.ProblemListItem) error
 	})
 }
 
-// List returns every problem with its progress, ordered by id.
+// List returns every problem with its progress, ordered by id. Withdrawn ones are
+// only in it while the user has work on them.
 //
 // This reads six columns and a tag join -- not whole problem documents. It is
 // what replaces data/problems/problems_list.json, the denormalized index file
@@ -167,6 +183,10 @@ func (d *DB) List(ctx context.Context) ([]models.ProblemListItem, error) {
 		       COALESCE(g.review, 0), COALESCE(g.notes, '')
 		FROM problems p
 		LEFT JOIN progress g ON g.problem_id = p.id
+		WHERE p.withdrawn = 0
+		   OR p.id IN (SELECT problem_id FROM solutions)
+		   OR p.id IN (SELECT problem_id FROM drafts)
+		   OR p.id IN (SELECT problem_id FROM draft_tests)
 		ORDER BY p.id`)
 	if err != nil {
 		return nil, fmt.Errorf("listing problems: %w", err)
@@ -190,14 +210,27 @@ func (d *DB) List(ctx context.Context) ([]models.ProblemListItem, error) {
 		return nil, err
 	}
 
-	for i := range items {
-		tags, err := d.tags(ctx, items[i].Id)
-		if err != nil {
+	// One query for all of them: there can be thousands of problems.
+	index := make(map[int]int, len(items))
+	for i, it := range items {
+		index[it.Id] = i
+	}
+	tags, err := d.db.QueryContext(ctx, "SELECT problem_id, tag FROM problem_tags ORDER BY problem_id, ord")
+	if err != nil {
+		return nil, fmt.Errorf("listing tags: %w", err)
+	}
+	defer tags.Close()
+	for tags.Next() {
+		var id int
+		var tag string
+		if err := tags.Scan(&id, &tag); err != nil {
 			return nil, err
 		}
-		items[i].Tags = tags
+		if i, ok := index[id]; ok {
+			items[i].Tags = append(items[i].Tags, tag)
+		}
 	}
-	return items, nil
+	return items, tags.Err()
 }
 
 // Problem reads one problem and everything hanging off it.

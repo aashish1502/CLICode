@@ -14,7 +14,7 @@ A retro terminal app for solving competitive programming problems with Vim keys:
   INSERT    esc NORMAL MODE                                  AUTOSAVED 14:03:22
 ```
 
-CLICode works entirely offline for now, with a small set of built-in problems. It does not run code or submit it yet; see [Planned](#planned).
+CLICode works entirely offline, with a small set of built-in problems. It can also get problems from a [CLICode server](#problems-from-a-server). It does not run code or submit it yet; see [Planned](#planned).
 
 ## Features
 
@@ -92,6 +92,7 @@ The bar along the bottom always shows the main keys for where you are.
 | `g` / `G` | First / last problem |
 | `/` | Search. `Enter` keeps the results, `Esc` clears them |
 | `Enter` | Open |
+| `R` | Check the server for new and changed problems, if one is set |
 | `q` | Back |
 
 ### Problem, Tests and Submissions tabs
@@ -106,6 +107,7 @@ The bar along the bottom always shows the main keys for where you are.
 | `r` | Reset the selected test case |
 | `Esc` | Back to the Problem tab |
 | `l` / `ctrl+w` | Select the editor. Then `Enter` starts editing, and `h` or `ctrl+w` goes back |
+| `R` | Download the problem again, when it is missing or out of date |
 | `ctrl+l` | Choose a language |
 | `m` | Menu |
 | `q` | Back |
@@ -183,7 +185,21 @@ If the database cannot be opened, CLICode still runs from its built-in problems,
 - `completion` is `key` to suggest words only on `ctrl+n`, or `off`. Left empty, suggestions appear as you type.
 - `completionWords` is `all` to include keywords and the standard library. Left empty, only names from your code are suggested. You can also change both in Settings › Completion.
 - `languages` is what the language picker offers. Leave it out for the four above.
+- `apiUrl` is the address of a server to get problems from. Left out, CLICode never uses the network.
 - `authToken` also appears in this file. It is not used yet.
+
+## Problems from a server
+
+There is no public server yet. To use one you run yourself, add its address to `config.json`:
+
+```json
+"apiUrl": "http://localhost:8080"
+```
+
+- **The list** covers every problem on the server. CLICode asks for changes when it starts, when you press `R`, and when you open the list after 15 minutes.
+- **A problem is downloaded when you open it.** The last 5 stay on your computer, along with any that have unsaved work.
+- **Your code always stays,** including for problems that were changed, withdrawn or dropped to save space.
+- **Without a connection,** built-in and kept problems still open, marked `OUT OF DATE` if the server had something newer. A problem you have open never changes until you reopen it or press `R`.
 
 ## Project structure
 
@@ -191,7 +207,8 @@ If the database cannot be opened, CLICode still runs from its built-in problems,
 main.go
 data/                  Built-in problems and splash art, embedded in the binary
 internal/
-├── catalog/           The only data source the screens see: database, or built-in problems
+├── api/               Talks to the server
+├── catalog/           The only data source the screens see: database, server, or built-in problems
 ├── config/            config.json
 ├── design/            Themes, and every colour in the app
 ├── editor/            The Vim-style editor, with highlighting, completion, indentation and brackets
@@ -205,13 +222,13 @@ internal/
 
 Three rules keep this manageable:
 
-- **Screens do not touch the database.** They send a message, and the router does the work.
+- **Screens do not touch the database or the network.** They send a message, and the router does the work.
 - **Editing stays in the editor.** Vim and language features live in `internal/editor`, which ignores every key until it is entered.
 - **Migrations are append-only.** Never edit a file in `internal/store/migrations` that has been released; add the next number instead.
 
 ## Planned
 
-- [ ] API client. Problems, login and submissions will come from a separate service
+- [x] Problems from a server
 - [ ] Login, with submitted code synced between machines
 - [ ] Running code against the test cases
 - [ ] Submitting solutions

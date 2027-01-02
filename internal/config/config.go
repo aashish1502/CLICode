@@ -10,6 +10,10 @@ type Config struct {
 	DefaultLanguage string `json:"defaultLanguage"`
 	AuthToken       string `json:"authToken"`
 
+	// APIURL is the server problems come from. Empty means there is none, and
+	// nothing is ever sent over the network.
+	APIURL string `json:"apiUrl"`
+
 	// Theme is a design.Theme id. An unknown or empty one gets the default.
 	Theme string `json:"theme"`
 

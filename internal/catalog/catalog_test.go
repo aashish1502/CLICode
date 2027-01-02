@@ -10,7 +10,7 @@ import (
 
 func TestOpenSeedsAndServesFromTheDatabase(t *testing.T) {
 	ctx := context.Background()
-	c := openAt(filepath.Join(t.TempDir(), "clicode.db"))
+	c := openAt(filepath.Join(t.TempDir(), "clicode.db"), "")
 	defer c.Close()
 
 	if !c.Writable() {
@@ -37,7 +37,7 @@ func TestAnUnopenableDatabaseFallsBackToTheSeed(t *testing.T) {
 		t.Fatalf("setting up: %v", err)
 	}
 
-	c := openAt(filepath.Join(blocked, "clicode.db"))
+	c := openAt(filepath.Join(blocked, "clicode.db"), "")
 	defer c.Close()
 
 	if c.Writable() {
@@ -68,7 +68,7 @@ func TestSolutionsSurviveReopening(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "clicode.db")
 
-	first := openAt(path)
+	first := openAt(path, "")
 	if err := first.SaveSolution(ctx, 1, "go", "func main() {}"); err != nil {
 		t.Fatalf("SaveSolution: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestSolutionsSurviveReopening(t *testing.T) {
 	}
 	first.Close()
 
-	second := openAt(path)
+	second := openAt(path, "")
 	defer second.Close()
 
 	saved, err := second.Solutions(ctx, 1)
@@ -100,14 +100,14 @@ func TestReopeningDoesNotReseed(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "clicode.db")
 
-	first := openAt(path)
+	first := openAt(path, "")
 	before, err := first.List(ctx)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
 	first.Close()
 
-	second := openAt(path)
+	second := openAt(path, "")
 	defer second.Close()
 	after, err := second.List(ctx)
 	if err != nil {
